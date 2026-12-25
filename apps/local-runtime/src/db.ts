@@ -69,6 +69,17 @@ export interface IntelligenceModuleRow {
   limitations: string;
 }
 
+export interface TrackedEntityRow {
+  id: string;
+  session_id: string;
+  temp_label: string;
+  entity_class: string;
+  first_frame_id: number;
+  last_frame_id: number;
+  started_at_utc: string;
+  ended_at_utc: string | null;
+}
+
 export class UviDatabase {
   public readonly db: Database;
 
@@ -219,26 +230,31 @@ export class UviDatabase {
       patch.state === 'STOPPED' || patch.state === 'PERMISSION_DENIED' || patch.state === 'ERROR';
     const endedAt = isTerminal ? (existing.ended_at_utc ?? new Date().toISOString()) : null;
     const endReason = patch.endReason !== undefined ? patch.endReason : isTerminal ? existing.end_reason : null;
-    this.db
-      .query(
-        `UPDATE camera_sessions
-         SET state = ?,
-             negotiated_width = ?,
-             negotiated_height = ?,
-             negotiated_fps = ?,
-             ended_at_utc = ?,
-             end_reason = ?
-         WHERE id = ?`
-      )
-      .run(
-        patch.state,
-        patch.width !== undefined ? patch.width : existing.negotiated_width,
-        patch.height !== undefined ? patch.height : existing.negotiated_height,
-        patch.fps !== undefined ? patch.fps : existing.negotiated_fps,
-        endedAt,
-        endReason,
-        sessionId
-      );
+    this.db.transaction(() => {
+      this.db
+        .query(
+          `UPDATE camera_sessions
+           SET state = ?,
+               negotiated_width = ?,
+               negotiated_height = ?,
+               negotiated_fps = ?,
+               ended_at_utc = ?,
+               end_reason = ?
+           WHERE id = ?`
+        )
+        .run(
+          patch.state,
+          patch.width !== undefined ? patch.width : existing.negotiated_width,
+          patch.height !== undefined ? patch.height : existing.negotiated_height,
+          patch.fps !== undefined ? patch.fps : existing.negotiated_fps,
+          endedAt,
+          endReason,
+          sessionId
+        );
+      if (isTerminal) {
+        this.expireSessionTracks(sessionId, endedAt ?? new Date().toISOString());
+      }
+    })();
     return this.getSession(sessionId);
   }
 
@@ -273,13 +289,54 @@ export class UviDatabase {
 
   stopAllSessions(reason = 'USER_STOP_ALL'): number {
     const now = new Date().toISOString();
-    const res = this.db
+    let changes = 0;
+    this.db.transaction(() => {
+      const res = this.db
+        .query(
+          `UPDATE camera_sessions
+           SET state = 'STOPPED', ended_at_utc = ?, end_reason = ?
+           WHERE state NOT IN ('STOPPED', 'ERROR', 'PERMISSION_DENIED')`
+        )
+        .run(now, reason);
+      changes = res.changes;
+      this.db
+        .query('UPDATE tracked_entities SET ended_at_utc = ? WHERE ended_at_utc IS NULL')
+        .run(now);
+    })();
+    return changes;
+  }
+
+  upsertTrackedEntity(input: {
+    id: string;
+    sessionId: string;
+    tempLabel: string;
+    entityClass: string;
+    firstFrameId: number;
+    lastFrameId: number;
+  }): TrackedEntityRow {
+    const now = new Date().toISOString();
+    this.db
       .query(
-        `UPDATE camera_sessions
-         SET state = 'STOPPED', ended_at_utc = ?, end_reason = ?
-         WHERE state NOT IN ('STOPPED', 'ERROR', 'PERMISSION_DENIED')`
+        `INSERT INTO tracked_entities
+         (id, session_id, temp_label, entity_class, first_frame_id, last_frame_id, started_at_utc, ended_at_utc)
+         VALUES (?, ?, ?, ?, ?, ?, ?, NULL)
+         ON CONFLICT(id) DO UPDATE SET
+           last_frame_id = excluded.last_frame_id`
       )
-      .run(now, reason);
+      .run(input.id, input.sessionId, input.tempLabel, input.entityClass, input.firstFrameId, input.lastFrameId, now);
+    return this.db.query('SELECT * FROM tracked_entities WHERE id = ?').get(input.id) as TrackedEntityRow;
+  }
+
+  listSessionTracks(sessionId: string): TrackedEntityRow[] {
+    return this.db
+      .query('SELECT * FROM tracked_entities WHERE session_id = ? ORDER BY started_at_utc ASC, id ASC')
+      .all(sessionId) as TrackedEntityRow[];
+  }
+
+  expireSessionTracks(sessionId: string, nowUtc = new Date().toISOString()): number {
+    const res = this.db
+      .query('UPDATE tracked_entities SET ended_at_utc = ? WHERE session_id = ? AND ended_at_utc IS NULL')
+      .run(nowUtc, sessionId);
     return res.changes;
   }
 

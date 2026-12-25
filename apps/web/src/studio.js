@@ -72,6 +72,7 @@
     detectorNote: document.getElementById('detectorNote'),
     togglePersonOverlay: document.getElementById('togglePersonOverlay'),
     toggleObjectOverlay: document.getElementById('toggleObjectOverlay'),
+    toggleTrajectoryOverlay: document.getElementById('toggleTrajectoryOverlay'),
     confidenceSlider: document.getElementById('confidenceSlider'),
     confidenceValue: document.getElementById('confidenceValue'),
   };
@@ -342,12 +343,68 @@
   }
 
   let lastDetections = [];
+  let lastTracks = [];
 
   function clearDetectionOverlay() {
     lastDetections = [];
+    lastTracks = [];
     if (!els.detectionOverlay) return;
     while (els.detectionOverlay.firstChild) {
       els.detectionOverlay.removeChild(els.detectionOverlay.firstChild);
+    }
+  }
+
+  function renderTracks(tracks) {
+    if (!els.detectionOverlay) return;
+    lastTracks = Array.isArray(tracks) ? tracks : [];
+    const existing = els.detectionOverlay.querySelectorAll('[data-layer="track"]');
+    existing.forEach((el) => el.remove());
+
+    const showTraj = els.toggleTrajectoryOverlay ? els.toggleTrajectoryOverlay.checked : true;
+    const anonRe = /^[A-Za-z]+\s+\d{2,}$/;
+
+    for (const trk of lastTracks) {
+      if (!trk || typeof trk.tempLabel !== 'string' || !anonRe.test(trk.tempLabel)) continue;
+      if (isProhibitedDetectionLabel(trk.entityClass || '')) continue;
+
+      if (showTraj && Array.isArray(trk.trajectory) && trk.trajectory.length >= 2) {
+        const pts = trk.trajectory
+          .map((pt) => `${(Math.max(0, Math.min(1, pt.x)) * 1000).toFixed(1)},${(Math.max(0, Math.min(1, pt.y)) * 1000).toFixed(1)}`)
+          .join(' ');
+        const poly = document.createElementNS(SVG_NS, 'polyline');
+        poly.setAttribute('data-layer', 'track');
+        poly.setAttribute('fill', 'none');
+        poly.setAttribute('stroke', '#9CCB48');
+        poly.setAttribute('stroke-width', '3');
+        poly.setAttribute('stroke-linecap', 'round');
+        poly.setAttribute('stroke-linejoin', 'round');
+        poly.setAttribute('points', pts);
+        els.detectionOverlay.appendChild(poly);
+      }
+
+      if (trk.box) {
+        const tx = Math.max(0, Math.min(1, trk.box.x)) * 1000;
+        const ty = Math.max(0, Math.min(1, trk.box.y)) * 1000;
+        const pill = document.createElementNS(SVG_NS, 'rect');
+        pill.setAttribute('data-layer', 'track');
+        pill.setAttribute('x', tx.toFixed(1));
+        pill.setAttribute('y', Math.max(2, ty - 28).toFixed(1));
+        pill.setAttribute('width', '96');
+        pill.setAttribute('height', '22');
+        pill.setAttribute('rx', '6');
+        pill.setAttribute('fill', '#147D73');
+        els.detectionOverlay.appendChild(pill);
+
+        const text = document.createElementNS(SVG_NS, 'text');
+        text.setAttribute('data-layer', 'track');
+        text.setAttribute('x', (tx + 8).toFixed(1));
+        text.setAttribute('y', Math.max(17, ty - 12).toFixed(1));
+        text.setAttribute('fill', '#FFFFFF');
+        text.setAttribute('font-size', '14');
+        text.setAttribute('font-weight', '600');
+        text.textContent = trk.tempLabel;
+        els.detectionOverlay.appendChild(text);
+      }
     }
   }
 
@@ -658,6 +715,7 @@
   els.refreshDevicesBtn.addEventListener('click', () => void refreshDevices());
   els.togglePersonOverlay.addEventListener('change', () => renderDetections(lastDetections));
   els.toggleObjectOverlay.addEventListener('change', () => renderDetections(lastDetections));
+  els.toggleTrajectoryOverlay.addEventListener('change', () => renderTracks(lastTracks));
   els.confidenceSlider.addEventListener('input', () => {
     els.confidenceValue.textContent = Number(els.confidenceSlider.value).toFixed(2);
     renderDetections(lastDetections);

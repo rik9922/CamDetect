@@ -11,7 +11,7 @@ Universal Visual Intelligence is a local-first, privacy-preserving web visual-in
 ## Current Status
 
 - **Design System & Figma Plugin (`figma-plugin/`)**: Complete local Figma Development Plugin generating 3 Starter-safe pages, 69 bound variables, 51 styles, 44 SVG icons, 17 named Figma `SectionNode`s, 7 `ComponentSet`s + 13 standalone components (`282` real `InstanceNode`s), **73 editable screens**, and **667 same-page prototype links** across 7 flows (`Journeys A–G`). Verified via `bun test` (`13 pass, 0 fail`). Live Figma Desktop visual import remains a manual user step.
-- **Software Implementation Phase**: **P06 (`PASS` — P02–P05 polish + `@uvi/model-interfaces`, Python `OnnxObjectDetector` with `SEC-004` gate, module APIs & editable SVG overlay controls; `65/65` tests green)**. GitHub Actions CI (`P02` and `P03`) passing. No model checkpoint is approved yet — detector honestly returns `MODEL_UNAVAILABLE` with zero fabricated boxes (see [IMPLEMENTATION_STATUS.md](docs/implementation/IMPLEMENTATION_STATUS.md) and [P06_REPORT.md](docs/phases/P06_REPORT.md)). Next: **P07**.
+- **Software Implementation Phase**: **P07 (`PASS` — `@uvi/tracker`, pure-stdlib Python tracker parity, SQLite session-end track expiry, validated tracks API & Studio trajectory overlay; `74/74` tests green)**. GitHub Actions CI (`P02`, `P03`, and `P04`) passing. No model checkpoint is approved yet — detectors stay honestly `MODEL_UNAVAILABLE` with zero fabricated boxes (see [IMPLEMENTATION_STATUS.md](docs/implementation/IMPLEMENTATION_STATUS.md) and [P07_REPORT.md](docs/phases/P07_REPORT.md)). Next: **P08**.
 
 ## Repository Layout
 
@@ -61,6 +61,6 @@ CamDetect/
 
 ## Limitations
 
-- Tracking, hands/pose/motion/object-zone engines, event timeline, AI companion, automations, analytics, and multi-camera/RTSP (`P07–P17`) are not implemented yet.
+- Hands/pose/motion/object-zone engines, event timeline, AI companion, automations, analytics, and multi-camera/RTSP (`P08–P17`) are not implemented yet.
 - Model candidates in `docs/licensing/MODEL_ASSET_REGISTER.md` are `UNDER_EVALUATION` / `PROPOSED` — none are approved for shipping yet.
 - Physical webcam capture requires interactive browser permission via `http://127.0.0.1:4174` (deterministic synthetic replay clip works without a physical camera).

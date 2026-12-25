@@ -13,7 +13,7 @@ describe('@uvi/local-runtime (P03 control plane & security)', () => {
       expect(res.headers.get('access-control-allow-origin')).toBe('http://127.0.0.1:4174');
       const data = (await res.json()) as Record<string, unknown>;
       expect(data.contractVersion).toBe(CONTRACT_VERSION);
-      expect(data.phase).toBe('P06');
+      expect(data.phase).toBe('P07');
       expect(data.bindAddress).toBe('127.0.0.1');
       expect(data.rawVideoStored).toBe(false);
 
@@ -316,7 +316,7 @@ describe('@uvi/local-runtime (P03 control plane & security)', () => {
       const detRes = await fetch(`http://127.0.0.1:${h.port}/api/v1/detections/status`);
       expect(detRes.status).toBe(200);
       const det = (await detRes.json()) as any;
-      expect(det.phase).toBe('P06');
+      expect(det.phase).toBe('P07');
       expect(det.status).toBe('MODEL_UNAVAILABLE');
       expect(det.modelLoaded).toBe(false);
       expect(det.approvedModelsCount).toBe(0);
@@ -374,6 +374,98 @@ describe('@uvi/local-runtime (P03 control plane & security)', () => {
       await new Promise((r) => setTimeout(r, 25));
       ws.close();
       expect(wsMsgs.some((m) => m.type === 'module.updated' && m.payload.module.id === 'human-detection')).toBe(true);
+    } finally {
+      await h.stop();
+    }
+  });
+
+  test('P07: validates anonymous session tracks, rejects biometrics/names, and expires on STOPPED/stop-all', async () => {
+    const h = createLocalRuntimeServer({ portOverride: 0 });
+    const headers = { 'x-uvi-token': h.pairingToken, 'content-type': 'application/json' };
+    try {
+      const sessRes = await fetch(`http://127.0.0.1:${h.port}/api/v1/sessions`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ sourceId: 'replay-synthetic' }),
+      });
+      const sessId = ((await sessRes.json()) as any).session.id as string;
+
+      const badUri = await fetch(`http://127.0.0.1:${h.port}/api/v1/sessions/%E0%A4%A/tracks`);
+      expect(badUri.status).toBe(400);
+
+      const missingSess = await fetch(`http://127.0.0.1:${h.port}/api/v1/sessions/sess_missing/tracks`);
+      expect(missingSess.status).toBe(404);
+
+      // Reject biometric field & non-anonymous label
+      const bio = await fetch(`http://127.0.0.1:${h.port}/api/v1/sessions/${sessId}/tracks`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          trackId: 'trk-bio',
+          sessionId: sessId,
+          tempLabel: 'Person 01',
+          entityClass: 'person',
+          firstFrameId: 1,
+          lastFrameId: 2,
+          expiresOnSessionEnd: true,
+          faceEmbedding: [0.1, 0.2],
+        }),
+      });
+      expect(bio.status).toBe(400);
+
+      const realName = await fetch(`http://127.0.0.1:${h.port}/api/v1/sessions/${sessId}/tracks`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          trackId: 'trk-name',
+          sessionId: sessId,
+          tempLabel: 'Ritik',
+          entityClass: 'person',
+          firstFrameId: 1,
+          lastFrameId: 2,
+          expiresOnSessionEnd: true,
+        }),
+      });
+      expect(realName.status).toBe(400);
+
+      const ws = new WebSocket(`ws://127.0.0.1:${h.port}/api/v1/ws?token=${h.pairingToken}`);
+      const wsMsgs: any[] = [];
+      await new Promise<void>((resolve, reject) => {
+        ws.onopen = () => resolve();
+        ws.onerror = () => reject(new Error('WS failed'));
+      });
+      ws.onmessage = (evt) => wsMsgs.push(JSON.parse(String(evt.data)));
+
+      const okTrack = await fetch(`http://127.0.0.1:${h.port}/api/v1/sessions/${sessId}/tracks`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          trackId: 'trk-ok-1',
+          sessionId: sessId,
+          tempLabel: 'Person 01',
+          entityClass: 'person',
+          firstFrameId: 1,
+          lastFrameId: 5,
+          expiresOnSessionEnd: true,
+        }),
+      });
+      expect(okTrack.status).toBe(201);
+
+      const listed = (await fetch(`http://127.0.0.1:${h.port}/api/v1/sessions/${sessId}/tracks`).then((r) => r.json())) as any;
+      expect(listed.tracks.length).toBe(1);
+      expect(listed.tracks[0].ended_at_utc).toBeNull();
+
+      await fetch(`http://127.0.0.1:${h.port}/api/v1/sessions/${sessId}/state`, {
+        method: 'PATCH',
+        headers,
+        body: JSON.stringify({ state: 'STOPPED', endReason: 'USER_STOP' }),
+      });
+      const afterStop = (await fetch(`http://127.0.0.1:${h.port}/api/v1/sessions/${sessId}/tracks`).then((r) => r.json())) as any;
+      expect(afterStop.tracks[0].ended_at_utc).toBeTruthy();
+
+      await new Promise((r) => setTimeout(r, 25));
+      ws.close();
+      expect(wsMsgs.some((m) => m.type === 'track.updated' && m.payload.track.temp_label === 'Person 01')).toBe(true);
     } finally {
       await h.stop();
     }

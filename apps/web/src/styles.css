@@ -594,6 +594,12 @@ select:focus-visible {
   border-style: dashed;
 }
 
+.legend-swatch.trajectory {
+  border: none;
+  height: 3px;
+  background: var(--lime);
+}
+
 .field {
   display: grid;
   gap: 4px;

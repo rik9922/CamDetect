@@ -89,6 +89,21 @@ export interface TemporaryTrack {
   expiresOnSessionEnd: true;
 }
 
+export interface TrajectoryPoint {
+  frameId: number;
+  x: number;
+  y: number;
+  monotonicMs: number;
+}
+
+export interface ActiveTrackSnapshot extends TemporaryTrack {
+  box: BoundingBoxNorm;
+  confidence: number;
+  velocityNormPerFrame: { dx: number; dy: number };
+  missedFrames: number;
+  trajectory: TrajectoryPoint[];
+}
+
 export type EventLifecycleState =
   | 'DETECTED'
   | 'OBSERVING'
@@ -409,5 +424,26 @@ export function validateFrameMetadata(input: unknown): ValidationResult {
     errors.push('monotonicMs must be a finite non-negative number');
   }
   scanForbiddenWsValues(m, errors, 'frameMetadata');
+  return { ok: errors.length === 0, errors };
+}
+
+export function validateTrajectoryPoint(input: unknown): ValidationResult {
+  const errors: string[] = [];
+  if (!input || typeof input !== 'object' || Array.isArray(input)) {
+    return { ok: false, errors: ['TrajectoryPoint must be a plain object'] };
+  }
+  const p = input as Record<string, unknown>;
+  if (typeof p.frameId !== 'number' || !Number.isInteger(p.frameId) || p.frameId <= 0) {
+    errors.push('frameId must be a positive integer');
+  }
+  if (typeof p.x !== 'number' || !Number.isFinite(p.x) || p.x < 0 || p.x > 1) {
+    errors.push('x must be a finite normalized number in [0, 1]');
+  }
+  if (typeof p.y !== 'number' || !Number.isFinite(p.y) || p.y < 0 || p.y > 1) {
+    errors.push('y must be a finite normalized number in [0, 1]');
+  }
+  if (typeof p.monotonicMs !== 'number' || !Number.isFinite(p.monotonicMs) || p.monotonicMs < 0) {
+    errors.push('monotonicMs must be a finite non-negative number');
+  }
   return { ok: errors.length === 0, errors };
 }

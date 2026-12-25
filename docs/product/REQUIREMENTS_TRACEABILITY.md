@@ -1,6 +1,6 @@
 # Requirements Traceability Matrix — UVI
 
-- **Updated**: 2026-12-25 (P06)
+- **Updated**: 2026-12-25 (P07)
 - **Status values**: `SPECIFIED`, `DESIGNED_IN_FIGMA_PLUGIN`, `POC_TESTED`, `IMPLEMENTED`, `VERIFIED`, `BLOCKED`
 
 | Req ID | Priority | Phase | Design Reference (`figma-plugin`) | Code / POC | Verification / Evidence | Status |
@@ -12,7 +12,7 @@
 | `DET-002` | P0 | P08 | P01 `Hands Detail` | `poc/poc-b-vision/benchmark_vision.py` | `.venv` decode measured (`1.069 ms` p50, `onnxruntime 1.32.0`); `mediapipe` & weights pending | `POC_TESTED` |
 | `DET-003` | P1 | P09 | P01 `Pose & Posture Detail` | Not started | Scheduled P09 | `DESIGNED_IN_FIGMA_PLUGIN` |
 | `FRM-004` | P0 | P01/P03/P05 | P01 `Live Studio`, P02 `Runtime Overview` | `packages/contracts/src/index.ts`, `apps/local-runtime/src/server.ts`, `engines/vision/uvi_vision/worker.py` | `contracts.test.ts` + live WS test + `test_worker.py` reject raw frames | `VERIFIED` |
-| `TRK-001`..`TRK-002` | P0/P1 | P07 | P00 `Editable CV Overlays`, P01 `Live Studio` (`Person 01` temp track) | `packages/contracts/src/index.ts` (`validateTemporaryTrack`) | `contracts.test.ts` rejects biometric/identity/emotion fields (`6 pass, 0 fail`) | `POC_TESTED` |
+| `TRK-001`..`TRK-002` | P0/P1 | P07 | P00 `Editable CV Overlays`, P01 `Live Studio` (`Person 01` temp track) | `packages/tracker/`, `engines/vision/uvi_vision/tracker.py`, `apps/local-runtime/src/{db,server}.ts`, `apps/web/src/studio.js` | `tracker.test.ts` + `test_tracker.py` + `server.test.ts` (biometric `400`, auto-expiry on `STOPPED`/`stop-all`) | `VERIFIED` |
 | `GST-001`..`GST-002` | P0/P1 | P08 | P01 `Hands & Gestures Detail` | Not started | Scheduled P08 | `DESIGNED_IN_FIGMA_PLUGIN` |
 | `POS-001` | P1 | P09 | P01 `Pose & Posture Detail` | Not started | Scheduled P09 | `DESIGNED_IN_FIGMA_PLUGIN` |
 | `MOT-001` | P1 | P10 | P01 `Motion Analysis Detail`, P02 `Trajectory Visualisation` | Not started | Scheduled P10 | `DESIGNED_IN_FIGMA_PLUGIN` |

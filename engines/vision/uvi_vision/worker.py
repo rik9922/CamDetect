@@ -9,8 +9,10 @@ from typing import Any, Dict, Optional, Tuple
 
 from uvi_vision.detector import OnnxObjectDetector
 from uvi_vision.health import get_vision_capabilities
+from uvi_vision.tracker import AnonymousSessionTracker
 
 _DETECTOR = OnnxObjectDetector()
+_TRACKERS: Dict[str, AnonymousSessionTracker] = {}
 
 MAX_LINE_BYTES = 65_536
 FORBIDDEN_KEYS = {
@@ -97,6 +99,33 @@ def handle_message(msg: Dict[str, Any]) -> Tuple[Dict[str, Any], bool]:
         return ({"id": req_id, "ok": True, "result": get_vision_capabilities()}, False)
     if cmd == "detect_status":
         return ({"id": req_id, "ok": True, "result": _DETECTOR.get_status()}, False)
+    if cmd == "track_step":
+        payload = msg.get("payload")
+        if not isinstance(payload, dict):
+            return ({"id": req_id, "ok": False, "error": "track_step payload must be a JSON object."}, False)
+        frame = payload.get("frame")
+        dets = payload.get("detections")
+        err = _validate_analyze_meta_payload(frame)
+        if err:
+            return ({"id": req_id, "ok": False, "error": err}, False)
+        if not isinstance(dets, list):
+            return ({"id": req_id, "ok": False, "error": "track_step payload.detections must be a list."}, False)
+        sess_id = frame["sessionId"]
+        src_id = frame["sourceId"]
+        tracker = _TRACKERS.get(sess_id)
+        if tracker is None or tracker.is_closed():
+            tracker = AnonymousSessionTracker(session_id=sess_id, source_id=src_id)
+            _TRACKERS[sess_id] = tracker
+        res = tracker.update(frame, dets)
+        return ({"id": req_id, "ok": True, "result": res}, False)
+    if cmd == "track_end_session":
+        payload = msg.get("payload")
+        sess_id = payload.get("sessionId") if isinstance(payload, dict) else None
+        if not isinstance(sess_id, str) or not sess_id.strip():
+            return ({"id": req_id, "ok": False, "error": "track_end_session payload.sessionId is required."}, False)
+        tracker = _TRACKERS.pop(sess_id, None)
+        expired_count = len(tracker.end_session()) if tracker is not None else 0
+        return ({"id": req_id, "ok": True, "result": {"sessionId": sess_id, "expiredCount": expired_count}}, False)
     if cmd == "analyze_meta":
         started = time.perf_counter()
         payload = msg.get("payload")

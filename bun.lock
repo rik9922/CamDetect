@@ -46,6 +46,14 @@
         "@uvi/contracts": "workspace:*",
       },
     },
+    "packages/tracker": {
+      "name": "@uvi/tracker",
+      "version": "1.0.0",
+      "dependencies": {
+        "@uvi/contracts": "workspace:*",
+        "@uvi/model-interfaces": "workspace:*",
+      },
+    },
     "packages/utilities": {
       "name": "@uvi/utilities",
       "version": "0.1.0",
@@ -107,6 +115,8 @@
     "@uvi/local-runtime": ["@uvi/local-runtime@workspace:apps/local-runtime"],
 
     "@uvi/model-interfaces": ["@uvi/model-interfaces@workspace:packages/model-interfaces"],
+
+    "@uvi/tracker": ["@uvi/tracker@workspace:packages/tracker"],
 
     "@uvi/utilities": ["@uvi/utilities@workspace:packages/utilities"],
 

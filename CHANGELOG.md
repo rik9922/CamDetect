@@ -59,3 +59,11 @@ All notable changes to Universal Visual Intelligence (UVI) are documented here.
 - Seeded `human-detection` & `object-detection` modules in SQLite, added `PATCH /api/v1/modules/:id` (auth, bounds `400`, URI `400`, WS `module.updated`) and `GET /api/v1/detections/status`.
 - Upgraded `apps/web` Camera Studio with editable SVG `#detectionOverlay`, **Detection Overlays** card, `Model Unavailable` badge, Person/Object toggles, Confidence slider, Overlay Legend, and `/api/v1/detections/status` polling.
 - Verified end-to-end via `/opt/homebrew/bin/bun install --frozen-lockfile --dry-run && /opt/homebrew/bin/bun run verify` (`65/65` tests green) plus stock Python `3.12` stdlib check (`7 ok, 1 skipped`).
+
+### Added — P07 (Anonymous Temporary Tracking & Trajectory Engine)
+- Added `TrajectoryPoint`, `ActiveTrackSnapshot`, and `validateTrajectoryPoint()` to `@uvi/contracts`.
+- Created `@uvi/tracker` (`AnonymousSessionTracker` — single-session IoU + constant-velocity prediction, anonymous `Person 01` / `Object 01` labels, bounded trajectory ring, prohibited-label drop, hard `endSession()` expiry).
+- Added pure-stdlib Python parity (`engines/vision/uvi_vision/tracker.py`), updated `health.py` to `P07`, and added worker `track_step` & `track_end_session` IPC commands.
+- Added SQLite `tracked_entities` CRUD with automatic expiry on terminal `updateSessionState()` and `stopAllSessions()`, validated `GET`/`POST /api/v1/sessions/:id/tracks` (rejecting biometrics/real names with `400`), and `workerStatus` on `/api/v1/detections/status`.
+- Upgraded `apps/web` Camera Studio with `#toggleTrajectoryOverlay`, Trajectory swatch (`#9CCB48`), and safe SVG `renderTracks()`.
+- Verified end-to-end via `/opt/homebrew/bin/bun install --frozen-lockfile --dry-run && /opt/homebrew/bin/bun run verify` (`74/74` tests green) plus stock Python `3.12` stdlib check (`11 ok, 1 skipped`).

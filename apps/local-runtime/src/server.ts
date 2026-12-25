@@ -1,5 +1,6 @@
 import {
   CONTRACT_VERSION,
+  validateTemporaryTrack,
   validateWsEnvelope,
   type CameraAdapterType,
   type CameraSessionState,
@@ -132,7 +133,7 @@ export function createLocalRuntimeServer(opts: LocalRuntimeServerOptions = {}): 
     p95LatencyMs: number | null;
   } => ({
     contractVersion: CONTRACT_VERSION,
-    phase: 'P06',
+    phase: 'P07',
     activeProfile: db.getActiveProfile()?.id ?? 'balanced',
     overloaded: telemetry.overloaded,
     overloadReason: telemetry.overloadReason,
@@ -234,7 +235,7 @@ export function createLocalRuntimeServer(opts: LocalRuntimeServerOptions = {}): 
         return Response.json(
           {
             contractVersion: CONTRACT_VERSION,
-            phase: 'P06',
+            phase: 'P07',
             platform: process.platform,
             arch: process.arch,
             bunVersion: Bun.version,
@@ -532,6 +533,58 @@ export function createLocalRuntimeServer(opts: LocalRuntimeServerOptions = {}): 
         return Response.json({ module: updated }, { headers: corsHeaders });
       }
 
+      const sessionTracksMatch = url.pathname.match(/^\/api\/v1\/sessions\/([^/]+)\/tracks$/);
+      if (sessionTracksMatch && (req.method === 'GET' || req.method === 'POST')) {
+        const sessionId = safeDecodeParam(sessionTracksMatch[1]!);
+        if (sessionId === null) {
+          return Response.json({ error: 'Malformed URL parameter encoding.' }, { status: 400, headers: corsHeaders });
+        }
+        if (req.method === 'GET') {
+          if (!db.getSession(sessionId)) {
+            return Response.json({ error: `Session "${sessionId}" not found.` }, { status: 404, headers: corsHeaders });
+          }
+          return Response.json({ sessionId, tracks: db.listSessionTracks(sessionId) }, { headers: corsHeaders });
+        }
+        const deny = requireAuth();
+        if (deny) return deny;
+        if (!db.getSession(sessionId)) {
+          return Response.json({ error: `Session "${sessionId}" not found.` }, { status: 404, headers: corsHeaders });
+        }
+        const body = await readJsonBodyBounded(req);
+        if (!body.ok) return Response.json({ error: body.error }, { status: body.status, headers: corsHeaders });
+        const check = validateTemporaryTrack(body.data);
+        if (!check.ok) {
+          return Response.json({ error: check.errors.join('; ') }, { status: 400, headers: corsHeaders });
+        }
+        const t = body.data as Record<string, unknown>;
+        if (t.sessionId !== sessionId) {
+          return Response.json({ error: 'Track sessionId must match URL sessionId.' }, { status: 400, headers: corsHeaders });
+        }
+        if (
+          typeof t.trackId !== 'string' ||
+          !t.trackId.trim() ||
+          typeof t.entityClass !== 'string' ||
+          !t.entityClass.trim() ||
+          typeof t.firstFrameId !== 'number' ||
+          !Number.isInteger(t.firstFrameId) ||
+          typeof t.lastFrameId !== 'number' ||
+          !Number.isInteger(t.lastFrameId)
+        ) {
+          return Response.json({ error: 'trackId, entityClass, firstFrameId, and lastFrameId are required.' }, { status: 400, headers: corsHeaders });
+        }
+        const saved = db.upsertTrackedEntity({
+          id: t.trackId.trim(),
+          sessionId,
+          tempLabel: String(t.tempLabel),
+          entityClass: t.entityClass.trim().toLowerCase(),
+          firstFrameId: t.firstFrameId,
+          lastFrameId: t.lastFrameId,
+        });
+        db.recordAudit(correlationId, 'track.upserted', { sessionId, trackId: saved.id, tempLabel: saved.temp_label });
+        broadcast('track.updated', correlationId, { track: saved });
+        return Response.json({ track: saved }, { status: 201, headers: corsHeaders });
+      }
+
       if (req.method === 'GET' && url.pathname === '/api/v1/detections/status') {
         const approvedReady = models
           .list()
@@ -539,10 +592,11 @@ export function createLocalRuntimeServer(opts: LocalRuntimeServerOptions = {}): 
         return Response.json(
           {
             contractVersion: CONTRACT_VERSION,
-            phase: 'P06',
+            phase: 'P07',
             status: approvedReady > 0 ? 'READY' : 'MODEL_UNAVAILABLE',
             modelLoaded: approvedReady > 0,
             approvedModelsCount: approvedReady,
+            workerStatus: worker ? worker.getStatus() : null,
             modules: db.listModules(),
             reason:
               approvedReady > 0
@@ -682,7 +736,7 @@ export function createLocalRuntimeServer(opts: LocalRuntimeServerOptions = {}): 
     },
   });
 
-  logger.info('Local runtime listening', { host: cfg.host, port: server.port, phase: 'P06' });
+  logger.info('Local runtime listening', { host: cfg.host, port: server.port, phase: 'P07' });
 
   return {
     server,

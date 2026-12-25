@@ -7,6 +7,7 @@ import {
   validateGroundedCommentary,
   validateModelManifest,
   validateTemporaryTrack,
+  validateTrajectoryPoint,
   validateWsEnvelope,
 } from './index';
 
@@ -161,6 +162,15 @@ describe('@uvi/contracts v1.0.0', () => {
         monotonicMs: 25,
         rawFrame: 'AAAA',
       }).ok
+    ).toBe(false);
+  });
+
+  test('validates normalized TrajectoryPoint (TRK-002)', () => {
+    expect(
+      validateTrajectoryPoint({ frameId: 5, x: 0.42, y: 0.68, monotonicMs: 120.5 }).ok
+    ).toBe(true);
+    expect(
+      validateTrajectoryPoint({ frameId: 0, x: 1.2, y: -0.1, monotonicMs: -5 }).ok
     ).toBe(false);
   });
 });

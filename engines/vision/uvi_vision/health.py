@@ -25,7 +25,7 @@ def get_vision_capabilities() -> Dict[str, Any]:
 
     return {
         "engine": "uvi-vision",
-        "phase": "P06",
+        "phase": "P07",
         "python_version": platform.python_version(),
         "platform": platform.platform(),
         "raw_video_saved_by_default": False,

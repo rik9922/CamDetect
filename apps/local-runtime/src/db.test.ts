@@ -30,9 +30,32 @@ describe('UviDatabase (SQLite 3 WAL persistence)', () => {
     try {
       const s = db.createSession({ sourceId: 'replay-synthetic', width: 1280, height: 720, fps: 30 });
       expect(s.state).toBe('IDLE');
+      db.upsertTrackedEntity({
+        id: 'trk-1',
+        sessionId: s.id,
+        tempLabel: 'Person 01',
+        entityClass: 'person',
+        firstFrameId: 1,
+        lastFrameId: 10,
+      });
+      expect(db.listSessionTracks(s.id)[0]?.ended_at_utc).toBeNull();
       expect(db.stopAllSessions()).toBe(1);
+      expect(db.listSessionTracks(s.id)[0]?.ended_at_utc).toBeTruthy();
       const after = db.listSessions();
       expect(after[0]?.state).toBe('STOPPED');
+
+      // Also verify terminal updateSessionState expires tracks for that session
+      const s2 = db.createSession({ sourceId: 'replay-synthetic' });
+      db.upsertTrackedEntity({
+        id: 'trk-2',
+        sessionId: s2.id,
+        tempLabel: 'Object 01',
+        entityClass: 'cup',
+        firstFrameId: 1,
+        lastFrameId: 4,
+      });
+      db.updateSessionState(s2.id, { state: 'STOPPED', endReason: 'USER_STOP' });
+      expect(db.listSessionTracks(s2.id)[0]?.ended_at_utc).toBeTruthy();
 
       db.setSetting('theme', 'light');
       expect(db.getSettings()).toEqual({ theme: 'light' });

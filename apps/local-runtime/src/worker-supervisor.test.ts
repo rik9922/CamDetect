@@ -32,6 +32,38 @@ describe('VisionWorkerSupervisor (P03 bounded IPC)', () => {
       expect(detStatus.modelLoaded).toBe(false);
       expect(detStatus.approvedModelsCount).toBe(0);
 
+      const t1 = await sup.sendCommand('track_step', 3000, {
+        frame: {
+          sessionId: 'ipc-trk-1',
+          sourceId: 'replay-synthetic',
+          frameId: 1,
+          width: 1280,
+          height: 720,
+          capturedAtUtc: '2026-12-25T11:00:00.000Z',
+          monotonicMs: 10,
+        },
+        detections: [{ classLabel: 'person', confidence: 0.9, box: { x: 0.1, y: 0.2, w: 0.2, h: 0.4 } }],
+      });
+      expect((t1.activeTracks as any[])[0].tempLabel).toBe('Person 01');
+
+      const t2 = await sup.sendCommand('track_step', 3000, {
+        frame: {
+          sessionId: 'ipc-trk-1',
+          sourceId: 'replay-synthetic',
+          frameId: 2,
+          width: 1280,
+          height: 720,
+          capturedAtUtc: '2026-12-25T11:00:00.100Z',
+          monotonicMs: 110,
+        },
+        detections: [{ classLabel: 'person', confidence: 0.91, box: { x: 0.12, y: 0.2, w: 0.2, h: 0.4 } }],
+      });
+      expect((t2.activeTracks as any[])[0].tempLabel).toBe('Person 01');
+      expect((t2.activeTracks as any[])[0].trajectory.length).toBe(2);
+
+      const tEnd = await sup.sendCommand('track_end_session', 3000, { sessionId: 'ipc-trk-1' });
+      expect(tEnd.expiredCount).toBe(1);
+
       await expect(
         sup.sendCommand('analyze_meta', 3000, {
           nested: { imageBase64: 'AAAA' },

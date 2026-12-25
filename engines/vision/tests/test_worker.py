@@ -107,6 +107,34 @@ class TestVisionWorker(unittest.TestCase):
             bad_resp, _ = handle_message({"id": "9", "cmd": "analyze_meta", "payload": bad_payload})
             self.assertFalse(bad_resp["ok"])
 
+    def test_track_step_and_end_session(self) -> None:
+        r1, _ = handle_message(
+            {
+                "id": "10",
+                "cmd": "track_step",
+                "payload": {
+                    "frame": {
+                        "sessionId": "ws-trk-1",
+                        "sourceId": "replay-synthetic",
+                        "frameId": 1,
+                        "width": 1280,
+                        "height": 720,
+                        "capturedAtUtc": "2026-12-25T11:00:00.000Z",
+                        "monotonicMs": 100.0,
+                    },
+                    "detections": [
+                        {"classLabel": "person", "confidence": 0.9, "box": {"x": 0.1, "y": 0.2, "w": 0.2, "h": 0.4}}
+                    ],
+                },
+            }
+        )
+        self.assertTrue(r1["ok"])
+        self.assertEqual(r1["result"]["activeTracks"][0]["tempLabel"], "Person 01")
+
+        end_r, _ = handle_message({"id": "11", "cmd": "track_end_session", "payload": {"sessionId": "ws-trk-1"}})
+        self.assertTrue(end_r["ok"])
+        self.assertEqual(end_r["result"]["expiredCount"], 1)
+
 
 if __name__ == "__main__":
     unittest.main()
