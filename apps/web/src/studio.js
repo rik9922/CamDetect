@@ -5,6 +5,7 @@
   const RUNTIME_HEALTH_URL = 'http://127.0.0.1:4310/api/v1/health';
   const DETECTIONS_STATUS_URL = 'http://127.0.0.1:4310/api/v1/detections/status';
   const ZONES_URL = 'http://127.0.0.1:4310/api/v1/zones';
+  const EVENTS_URL = 'http://127.0.0.1:4310/api/v1/events';
   const SVG_NS = 'http://www.w3.org/2000/svg';
   const PROHIBITED_LABELS = new Set([
     'identity', 'face_id', 'person_name', 'emotion', 'mood', 'smiling', 'happy',
@@ -80,6 +81,12 @@
     toggleProximityOverlay: document.getElementById('toggleProximityOverlay'),
     confidenceSlider: document.getElementById('confidenceSlider'),
     confidenceValue: document.getElementById('confidenceValue'),
+    eventsCountPill: document.getElementById('eventsCountPill'),
+    eventStateFilter: document.getElementById('eventStateFilter'),
+    eventCategoryFilter: document.getElementById('eventCategoryFilter'),
+    eventSearchInput: document.getElementById('eventSearchInput'),
+    eventsList: document.getElementById('eventsList'),
+    eventDetailPanel: document.getElementById('eventDetailPanel'),
   };
 
   const ctx = els.canvas.getContext('2d', { willReadFrequently: false });
@@ -869,6 +876,134 @@
     appendLog('Synthetic replay clip started (marked REPLAY, never LIVE).');
   }
 
+  let selectedEventId = null;
+
+  function renderEventDetailEmpty(message) {
+    if (!els.eventDetailPanel) return;
+    els.eventDetailPanel.textContent = message;
+  }
+
+  function appendDetailRow(parent, label, value) {
+    const row = document.createElement('div');
+    row.className = 'event-detail-row';
+    const k = document.createElement('span');
+    k.className = 'event-detail-key';
+    k.textContent = label;
+    const v = document.createElement('span');
+    v.textContent = value;
+    row.appendChild(k);
+    row.appendChild(v);
+    parent.appendChild(row);
+  }
+
+  async function selectEventDetail(eventId) {
+    selectedEventId = eventId;
+    if (!els.eventDetailPanel) return;
+    try {
+      const res = await fetch(`${EVENTS_URL}/${encodeURIComponent(eventId)}`, { cache: 'no-store' });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      const ev = data.event;
+      if (!ev) {
+        renderEventDetailEmpty('Event not found.');
+        return;
+      }
+      els.eventDetailPanel.textContent = '';
+      appendDetailRow(els.eventDetailPanel, 'event_id', ev.id);
+      appendDetailRow(els.eventDetailPanel, 'lifecycle_state', ev.lifecycle_state);
+      appendDetailRow(els.eventDetailPanel, 'session_id', ev.session_id);
+      appendDetailRow(els.eventDetailPanel, 'category', ev.category);
+      appendDetailRow(els.eventDetailPanel, 'started_at_utc', ev.started_at_utc);
+      if (ev.confirmed_at_utc) {
+        appendDetailRow(els.eventDetailPanel, 'confirmed_at_utc', ev.confirmed_at_utc);
+      }
+
+      const evHeading = document.createElement('div');
+      evHeading.className = 'event-detail-key';
+      evHeading.textContent = `Immutable evidence (${Array.isArray(ev.evidence) ? ev.evidence.length : 0})`;
+      els.eventDetailPanel.appendChild(evHeading);
+
+      for (const ref of Array.isArray(ev.evidence) ? ev.evidence : []) {
+        const box = document.createElement('div');
+        box.className = 'event-evidence-item';
+        const line1 = document.createElement('div');
+        line1.textContent = `frames ${ref.frame_id_start}..${ref.frame_id_end} · ${ref.module_id}`;
+        const line2 = document.createElement('div');
+        line2.className = 'event-row-meta';
+        line2.textContent = `model ${ref.model_version} · ${ref.created_at_utc}`;
+        box.appendChild(line1);
+        box.appendChild(line2);
+        els.eventDetailPanel.appendChild(box);
+      }
+    } catch {
+      renderEventDetailEmpty('Unable to load event provenance while runtime is unreachable.');
+    }
+  }
+
+  async function refreshEvents() {
+    if (!els.eventsList || !els.eventsCountPill) return;
+    const params = new URLSearchParams();
+    if (els.eventStateFilter && els.eventStateFilter.value) params.set('state', els.eventStateFilter.value);
+    if (els.eventCategoryFilter && els.eventCategoryFilter.value) params.set('category', els.eventCategoryFilter.value);
+    if (els.eventSearchInput && els.eventSearchInput.value.trim()) params.set('search', els.eventSearchInput.value.trim());
+
+    try {
+      const qs = params.toString();
+      const res = await fetch(qs ? `${EVENTS_URL}?${qs}` : EVENTS_URL, { cache: 'no-store' });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      const events = Array.isArray(data.events) ? data.events : [];
+      const confirmedCount = events.filter((e) => e.lifecycle_state === 'CONFIRMED').length;
+      els.eventsCountPill.textContent = `${confirmedCount} Confirmed`;
+      els.eventsCountPill.className = confirmedCount > 0 ? 'pill pill-privacy' : 'pill pill-idle';
+
+      els.eventsList.textContent = '';
+      if (events.length === 0) {
+        const empty = document.createElement('li');
+        empty.className = 'events-empty';
+        empty.textContent = 'No confirmed events yet. Transient detections require multi-frame confirmation before appearing as confirmed events.';
+        els.eventsList.appendChild(empty);
+        return;
+      }
+
+      for (const ev of events) {
+        const li = document.createElement('li');
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = ev.id === selectedEventId ? 'event-row selected' : 'event-row';
+
+        const top = document.createElement('div');
+        top.className = 'event-row-top';
+        const summary = document.createElement('span');
+        summary.className = 'event-row-summary';
+        summary.textContent = ev.summary || ev.event_type;
+        const badge = document.createElement('span');
+        const stateSlug = String(ev.lifecycle_state || 'detected').toLowerCase();
+        badge.className = `event-state-badge state-${stateSlug}`;
+        badge.textContent = ev.lifecycle_state;
+        top.appendChild(summary);
+        top.appendChild(badge);
+
+        const meta = document.createElement('div');
+        meta.className = 'event-row-meta';
+        meta.textContent = `${ev.category} · ${ev.evidence_count ?? 0} evidence · ${String(ev.started_at_utc || '').slice(11, 19)}`;
+
+        btn.appendChild(top);
+        btn.appendChild(meta);
+        btn.addEventListener('click', () => {
+          void selectEventDetail(ev.id).then(() => {
+            els.eventsList.querySelectorAll('.event-row').forEach((n) => n.classList.remove('selected'));
+            btn.classList.add('selected');
+          });
+        });
+        li.appendChild(btn);
+        els.eventsList.appendChild(li);
+      }
+    } catch {
+      // keep existing honest empty state when runtime is offline
+    }
+  }
+
   async function pollRuntimeHealth() {
     try {
       const res = await fetch(RUNTIME_HEALTH_URL, { cache: 'no-store' });
@@ -919,6 +1054,8 @@
     } catch {
       // keep existing zones clean when offline
     }
+
+    await refreshEvents();
   }
 
   // Bind UI controls
@@ -978,6 +1115,9 @@
     els.lifecycleLog.innerHTML = '';
     appendLog('Log cleared.');
   });
+  els.eventStateFilter?.addEventListener('change', () => void refreshEvents());
+  els.eventCategoryFilter?.addEventListener('change', () => void refreshEvents());
+  els.eventSearchInput?.addEventListener('input', () => void refreshEvents());
 
   // Safe lifecycle teardown on tab hide / unload
   document.addEventListener('visibilitychange', () => {

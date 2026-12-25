@@ -12,6 +12,7 @@ import {
   validateTrajectoryPoint,
   validateWsEnvelope,
   validateZonePolygon,
+  validateEvidenceReference,
 } from './index';
 
 describe('@uvi/contracts v1.0.0', () => {
@@ -225,5 +226,22 @@ describe('@uvi/contracts v1.0.0', () => {
     expect(validateZonePolygon({ ...okZone, polygon: okZone.polygon.slice(0, 2) }).ok).toBe(false);
     expect(validateZonePolygon({ ...okZone, polygon: [{ x: 1.5, y: 0 }, { x: 0, y: 1 }, { x: 0, y: 0 }] }).ok).toBe(false);
     expect(validateZonePolygon({ ...okZone, imageBase64: 'AAAA' }).ok).toBe(false);
+  });
+
+  test('validates EvidenceReference bounds, required fields, and rejects raw media (EVT-002/FRM-004)', () => {
+    const okRef = {
+      eventId: 'evt-1',
+      sessionId: 'sess-1',
+      frameIdStart: 10,
+      frameIdEnd: 14,
+      moduleId: 'motion-zones',
+      modelVersion: 'builtin-1.0.0',
+      capturedAtUtc: '2026-12-25T11:30:00.000Z',
+    };
+    expect(validateEvidenceReference(okRef).ok).toBe(true);
+    expect(validateEvidenceReference({ ...okRef, frameIdEnd: 8 }).ok).toBe(false);
+    expect(validateEvidenceReference({ ...okRef, modelVersion: '' }).ok).toBe(false);
+    expect(validateEvidenceReference({ ...okRef, frameIdStart: 0 }).ok).toBe(false);
+    expect(validateEvidenceReference({ ...okRef, imageBase64: 'AAAA' }).ok).toBe(false);
   });
 });

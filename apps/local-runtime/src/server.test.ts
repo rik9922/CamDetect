@@ -13,7 +13,7 @@ describe('@uvi/local-runtime (P03 control plane & security)', () => {
       expect(res.headers.get('access-control-allow-origin')).toBe('http://127.0.0.1:4174');
       const data = (await res.json()) as Record<string, unknown>;
       expect(data.contractVersion).toBe(CONTRACT_VERSION);
-      expect(data.phase).toBe('P11');
+      expect(data.phase).toBe('P12');
       expect(data.bindAddress).toBe('127.0.0.1');
       expect(data.rawVideoStored).toBe(false);
 
@@ -316,7 +316,7 @@ describe('@uvi/local-runtime (P03 control plane & security)', () => {
       const detRes = await fetch(`http://127.0.0.1:${h.port}/api/v1/detections/status`);
       expect(detRes.status).toBe(200);
       const det = (await detRes.json()) as any;
-      expect(det.phase).toBe('P11');
+      expect(det.phase).toBe('P12');
       expect(det.status).toBe('MODEL_UNAVAILABLE');
       expect(det.modelLoaded).toBe(false);
       expect(det.approvedModelsCount).toBe(0);
@@ -739,6 +739,152 @@ describe('@uvi/local-runtime (P03 control plane & security)', () => {
         body: JSON.stringify({ objectTracks: [cup], imageBase64: 'AAAA' }),
       });
       expect(badRaw.status).toBe(400);
+    } finally {
+      await h.stop();
+    }
+  });
+
+  test('P12: event lifecycle ingest, immutable evidence provenance, filtering, invalid transition 409, and metadata export', async () => {
+    const h = createLocalRuntimeServer({ portOverride: 0 });
+    const headers = { 'x-uvi-token': h.pairingToken, 'content-type': 'application/json' };
+    try {
+      const sessRes = await fetch(`http://127.0.0.1:${h.port}/api/v1/sessions`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ sourceId: 'replay-synthetic' }),
+      });
+      const sessId = ((await sessRes.json()) as any).session.id as string;
+
+      // Reject FRM-004 raw media & prohibited claims
+      const rawRes = await fetch(`http://127.0.0.1:${h.port}/api/v1/events/ingest`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          sessionId: sessId,
+          sourceId: 'replay-synthetic',
+          eventType: 'gesture.open_palm',
+          category: 'gesture',
+          summary: 'Open palm detected',
+          frameId: 1,
+          moduleId: 'hands-gestures',
+          modelVersion: 'builtin-1.0.0',
+          monotonicMs: 100,
+          imageBase64: 'AAAA',
+        }),
+      });
+      expect(rawRes.status).toBe(400);
+
+      const badClaim = await fetch(`http://127.0.0.1:${h.port}/api/v1/events/ingest`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          sessionId: sessId,
+          sourceId: 'replay-synthetic',
+          eventType: 'face.smiling',
+          category: 'human',
+          summary: 'Smiling face detected',
+          frameId: 1,
+          moduleId: 'human-detection',
+          modelVersion: 'builtin-1.0.0',
+          monotonicMs: 100,
+        }),
+      });
+      expect(badClaim.status).toBe(400);
+
+      // 3-frame confirmation: DETECTED -> OBSERVING -> CONFIRMED
+      const ingest = (frameId: number, monotonicMs: number) =>
+        fetch(`http://127.0.0.1:${h.port}/api/v1/events/ingest`, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({
+            sessionId: sessId,
+            sourceId: 'replay-synthetic',
+            eventType: 'gesture.open_palm',
+            category: 'gesture',
+            summary: 'Open palm gesture observed',
+            frameId,
+            moduleId: 'hands-gestures',
+            modelVersion: 'builtin-1.0.0',
+            monotonicMs,
+            evidencePayload: { fingerCount: 5 },
+          }),
+        });
+
+      const r1 = await ingest(1, 0);
+      expect(r1.status).toBe(201);
+      const d1 = (await r1.json()) as any;
+      expect(d1.event.lifecycle_state).toBe('DETECTED');
+      const eventId = d1.event.id as string;
+
+      // Attempting DETECTED -> CONFIRMED directly returns 409
+      const jump = await fetch(`http://127.0.0.1:${h.port}/api/v1/events/${eventId}/state`, {
+        method: 'PATCH',
+        headers,
+        body: JSON.stringify({ state: 'CONFIRMED' }),
+      });
+      expect(jump.status).toBe(409);
+
+      const d2 = (await ingest(2, 100).then((r) => r.json())) as any;
+      expect(d2.event.lifecycle_state).toBe('OBSERVING');
+
+      const d3 = (await ingest(3, 200).then((r) => r.json())) as any;
+      expect(d3.event.lifecycle_state).toBe('CONFIRMED');
+      expect(d3.event.evidence.length).toBe(3);
+
+      // Cooldown suppression prevents duplicate confirmed event
+      const d4 = (await ingest(4, 300).then((r) => r.json())) as any;
+      expect(d4.suppressedByCooldown).toBe(true);
+      expect(d4.event.id).toBe(eventId);
+      expect(d4.event.evidence.length).toBe(3);
+
+      // Filterable timeline & detail endpoint
+      const list = (await fetch(`http://127.0.0.1:${h.port}/api/v1/events?state=CONFIRMED&category=gesture&search=palm`).then(
+        (r) => r.json()
+      )) as any;
+      expect(list.total).toBe(1);
+      expect(list.events[0].evidence_count).toBe(3);
+
+      const badUri = await fetch(`http://127.0.0.1:${h.port}/api/v1/events/%E0%A4%A`);
+      expect(badUri.status).toBe(400);
+
+      const missing = await fetch(`http://127.0.0.1:${h.port}/api/v1/events/evt_missing`);
+      expect(missing.status).toBe(404);
+
+      const detail = (await fetch(`http://127.0.0.1:${h.port}/api/v1/events/${eventId}`).then((r) => r.json())) as any;
+      expect(detail.event.id).toBe(eventId);
+      expect(detail.event.evidence[2].frame_id_start).toBe(1);
+      expect(detail.event.evidence[2].frame_id_end).toBe(3);
+
+      // Resolve confirmed event, then verify EXPIRED/CONFIRMED transition from RESOLVED returns 409
+      const resolved = await fetch(`http://127.0.0.1:${h.port}/api/v1/events/${eventId}/state`, {
+        method: 'PATCH',
+        headers,
+        body: JSON.stringify({ state: 'RESOLVED' }),
+      });
+      expect(resolved.status).toBe(200);
+      const backToConf = await fetch(`http://127.0.0.1:${h.port}/api/v1/events/${eventId}/state`, {
+        method: 'PATCH',
+        headers,
+        body: JSON.stringify({ state: 'CONFIRMED' }),
+      });
+      expect(backToConf.status).toBe(409);
+
+      // Metadata export requires auth, supports JSON & CSV without raw video
+      const unauthExp = await fetch(`http://127.0.0.1:${h.port}/api/v1/events/export`);
+      expect(unauthExp.status).toBe(401);
+
+      const expJson = (await fetch(`http://127.0.0.1:${h.port}/api/v1/events/export?format=json`, { headers }).then(
+        (r) => r.json()
+      )) as any;
+      expect(expJson.rawVideoIncluded).toBe(false);
+      expect(expJson.total).toBe(1);
+
+      const expCsvRes = await fetch(`http://127.0.0.1:${h.port}/api/v1/events/export?format=csv`, { headers });
+      expect(expCsvRes.status).toBe(200);
+      expect(expCsvRes.headers.get('content-type')).toContain('text/csv');
+      const csv = await expCsvRes.text();
+      expect(csv).toContain('lifecycle_state');
+      expect(csv).toContain('Open palm gesture observed');
     } finally {
       await h.stop();
     }

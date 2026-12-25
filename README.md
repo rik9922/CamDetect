@@ -11,7 +11,7 @@ Universal Visual Intelligence is a local-first, privacy-preserving web visual-in
 ## Current Status
 
 - **Design System & Figma Plugin (`figma-plugin/`)**: Complete local Figma Development Plugin generating 3 Starter-safe pages, 69 bound variables, 51 styles, 44 SVG icons, 17 named Figma `SectionNode`s, 7 `ComponentSet`s + 13 standalone components (`282` real `InstanceNode`s), **73 editable screens**, and **667 same-page prototype links** across 7 flows (`Journeys A–G`). Verified via `bun test` (`13 pass, 0 fail`). Live Figma Desktop visual import remains a manual user step.
-- **Software Implementation Phase**: **P11 (`PASS` — P10 inline-zone hardening + `@uvi/object-interactions`, pure-stdlib Python parity, runtime interactions API & Studio proximity overlay; `103/103` tests green)**. GitHub Actions CI (`P02–P09`) all passing. No model checkpoint is approved yet — detectors stay honestly `MODEL_UNAVAILABLE` with zero fabricated boxes (see [IMPLEMENTATION_STATUS.md](docs/implementation/IMPLEMENTATION_STATUS.md) and [P11_REPORT.md](docs/phases/P11_REPORT.md)). Next: **P12**.
+- **Software Implementation Phase**: **P12 (`PASS` — `@uvi/event-engine`, immutable append-only SQLite evidence store, filterable timeline/detail/export API, and live Studio Events & Timeline panel; `111/111` tests green)**. GitHub Actions CI (`P02–P11`) all passing. No model checkpoint is approved yet — detectors stay honestly `MODEL_UNAVAILABLE` with zero fabricated boxes (see [IMPLEMENTATION_STATUS.md](docs/implementation/IMPLEMENTATION_STATUS.md) and [P12_REPORT.md](docs/phases/P12_REPORT.md)). Next: **P13**.
 
 ## Repository Layout
 
@@ -61,6 +61,6 @@ CamDetect/
 
 ## Limitations
 
-- Event timeline, AI companion, automations, analytics, and multi-camera/RTSP (`P12–P17`) are not implemented yet.
+- AI companion, automations, analytics, and multi-camera/RTSP (`P13–P17`) are not implemented yet.
 - Model candidates in `docs/licensing/MODEL_ASSET_REGISTER.md` are `UNDER_EVALUATION` / `PROPOSED` — none are approved for shipping yet.
 - Physical webcam capture requires interactive browser permission via `http://127.0.0.1:4174` (deterministic synthetic replay clip works without a physical camera).

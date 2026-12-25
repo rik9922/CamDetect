@@ -2,7 +2,13 @@ import { Database } from 'bun:sqlite';
 import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { redactValue } from '@uvi/utilities';
-import { CONTRACT_VERSION, type CameraSessionState, type ZonePolygon } from '@uvi/contracts';
+import {
+  CONTRACT_VERSION,
+  isValidEventTransition,
+  type CameraSessionState,
+  type EventLifecycleState,
+  type ZonePolygon,
+} from '@uvi/contracts';
 
 const DEFAULT_MIGRATION_PATH = resolve(
   import.meta.dir,
@@ -86,6 +92,57 @@ export interface ZoneRow {
   name: string;
   polygon_norm_json: string;
   created_at_utc: string;
+}
+
+export interface VisualObservationRow {
+  id: string;
+  session_id: string;
+  module_id: string;
+  track_id: string | null;
+  frame_id: number;
+  observation_type: string;
+  value_json: string;
+  confidence: number | null;
+  observed_at_utc: string;
+}
+
+export interface EventRow {
+  id: string;
+  session_id: string;
+  source_id: string;
+  zone_id: string | null;
+  event_type: string;
+  category: string;
+  lifecycle_state: EventLifecycleState;
+  summary: string;
+  started_at_utc: string;
+  confirmed_at_utc: string | null;
+  ended_at_utc: string | null;
+  contract_version: string;
+}
+
+export interface EventEvidenceRow {
+  id: string;
+  event_id: string;
+  frame_id_start: number;
+  frame_id_end: number;
+  module_id: string;
+  model_version: string;
+  evidence_json: string;
+  optional_snapshot_path: string | null;
+  created_at_utc: string;
+}
+
+export interface EventRelationshipRow {
+  id: string;
+  parent_event_id: string;
+  child_event_id: string;
+  relation_type: string;
+}
+
+export interface EventWithEvidence extends EventRow {
+  evidence: EventEvidenceRow[];
+  relationships: EventRelationshipRow[];
 }
 
 export class UviDatabase {
@@ -416,10 +473,232 @@ export class UviDatabase {
     return this.db.query('DELETE FROM zones WHERE id = ?').run(id).changes > 0;
   }
 
-  listEvents(limit = 50): Array<Record<string, unknown>> {
+  recordObservation(input: {
+    sessionId: string;
+    moduleId: string;
+    trackId?: string | null;
+    frameId: number;
+    observationType: string;
+    value: Record<string, unknown>;
+    confidence?: number | null;
+    observedAtUtc?: string;
+  }): VisualObservationRow {
+    const id = `obs_${crypto.randomUUID()}`;
+    const observedAt = input.observedAtUtc ?? new Date().toISOString();
+    this.db
+      .query(
+        `INSERT INTO visual_observations
+         (id, session_id, module_id, track_id, frame_id, observation_type, value_json, confidence, observed_at_utc)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(
+        id,
+        input.sessionId,
+        input.moduleId,
+        input.trackId ?? null,
+        input.frameId,
+        input.observationType,
+        JSON.stringify(redactValue(input.value)),
+        input.confidence ?? null,
+        observedAt
+      );
+    return this.db.query('SELECT * FROM visual_observations WHERE id = ?').get(id) as VisualObservationRow;
+  }
+
+  listObservations(sessionId: string, limit = 100): VisualObservationRow[] {
     return this.db
-      .query('SELECT * FROM events ORDER BY started_at_utc DESC LIMIT ?')
-      .all(Math.max(1, Math.min(limit, 500))) as Array<Record<string, unknown>>;
+      .query('SELECT * FROM visual_observations WHERE session_id = ? ORDER BY observed_at_utc DESC, id DESC LIMIT ?')
+      .all(sessionId, Math.max(1, Math.min(limit, 500))) as VisualObservationRow[];
+  }
+
+  createEvent(input: {
+    id?: string;
+    sessionId: string;
+    sourceId: string;
+    zoneId?: string | null;
+    eventType: string;
+    category: string;
+    lifecycleState?: EventLifecycleState;
+    summary: string;
+    startedAtUtc?: string;
+  }): EventRow {
+    const id = input.id ?? `evt_${crypto.randomUUID()}`;
+    const startedAt = input.startedAtUtc ?? new Date().toISOString();
+    const state = input.lifecycleState ?? 'DETECTED';
+    this.db
+      .query(
+        `INSERT INTO events
+         (id, session_id, source_id, zone_id, event_type, category, lifecycle_state, summary, started_at_utc, confirmed_at_utc, ended_at_utc, contract_version)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?)`
+      )
+      .run(
+        id,
+        input.sessionId,
+        input.sourceId,
+        input.zoneId ?? null,
+        input.eventType,
+        input.category,
+        state,
+        input.summary,
+        startedAt,
+        CONTRACT_VERSION
+      );
+    return this.db.query('SELECT * FROM events WHERE id = ?').get(id) as EventRow;
+  }
+
+  // Append-only immutable evidence store (EVT-002): intentionally no update/overwrite method.
+  addEventEvidence(input: {
+    eventId: string;
+    frameIdStart: number;
+    frameIdEnd: number;
+    moduleId: string;
+    modelVersion: string;
+    evidence: Record<string, unknown>;
+    optionalSnapshotPath?: string | null;
+    createdAtUtc?: string;
+  }): EventEvidenceRow {
+    const id = `evd_${crypto.randomUUID()}`;
+    const createdAt = input.createdAtUtc ?? new Date().toISOString();
+    this.db
+      .query(
+        `INSERT INTO event_evidence
+         (id, event_id, frame_id_start, frame_id_end, module_id, model_version, evidence_json, optional_snapshot_path, created_at_utc)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(
+        id,
+        input.eventId,
+        input.frameIdStart,
+        input.frameIdEnd,
+        input.moduleId,
+        input.modelVersion,
+        JSON.stringify(redactValue(input.evidence)),
+        input.optionalSnapshotPath ?? null,
+        createdAt
+      );
+    return this.db.query('SELECT * FROM event_evidence WHERE id = ?').get(id) as EventEvidenceRow;
+  }
+
+  listEventEvidence(eventId: string): EventEvidenceRow[] {
+    return this.db
+      .query('SELECT * FROM event_evidence WHERE event_id = ? ORDER BY created_at_utc ASC, id ASC')
+      .all(eventId) as EventEvidenceRow[];
+  }
+
+  linkEvents(parentEventId: string, childEventId: string, relationType: string): EventRelationshipRow {
+    const id = `rel_${crypto.randomUUID()}`;
+    this.db
+      .query(
+        `INSERT INTO event_relationships (id, parent_event_id, child_event_id, relation_type)
+         VALUES (?, ?, ?, ?)`
+      )
+      .run(id, parentEventId, childEventId, relationType);
+    return this.db.query('SELECT * FROM event_relationships WHERE id = ?').get(id) as EventRelationshipRow;
+  }
+
+  listEventRelationships(eventId: string): EventRelationshipRow[] {
+    return this.db
+      .query(
+        'SELECT * FROM event_relationships WHERE parent_event_id = ? OR child_event_id = ? ORDER BY id ASC'
+      )
+      .all(eventId, eventId) as EventRelationshipRow[];
+  }
+
+  getEvent(id: string): EventWithEvidence | null {
+    const row = this.db.query('SELECT * FROM events WHERE id = ?').get(id) as EventRow | null;
+    if (!row) return null;
+    return {
+      ...row,
+      evidence: this.listEventEvidence(id),
+      relationships: this.listEventRelationships(id),
+    };
+  }
+
+  updateEventLifecycle(
+    id: string,
+    nextState: EventLifecycleState,
+    nowUtc = new Date().toISOString()
+  ):
+    | { ok: true; event: EventWithEvidence }
+    | { ok: false; code: 'NOT_FOUND' | 'INVALID_TRANSITION'; message: string } {
+    const existing = this.db.query('SELECT * FROM events WHERE id = ?').get(id) as EventRow | null;
+    if (!existing) {
+      return { ok: false, code: 'NOT_FOUND', message: `Event "${id}" not found.` };
+    }
+    if (!isValidEventTransition(existing.lifecycle_state, nextState)) {
+      return {
+        ok: false,
+        code: 'INVALID_TRANSITION',
+        message: `Invalid event transition from ${existing.lifecycle_state} to ${nextState}.`,
+      };
+    }
+    const confirmedAt = nextState === 'CONFIRMED' ? (existing.confirmed_at_utc ?? nowUtc) : existing.confirmed_at_utc;
+    const endedAt =
+      nextState === 'RESOLVED' || nextState === 'EXPIRED' || nextState === 'DISMISSED'
+        ? (existing.ended_at_utc ?? nowUtc)
+        : existing.ended_at_utc;
+    this.db
+      .query(
+        `UPDATE events
+         SET lifecycle_state = ?,
+             confirmed_at_utc = ?,
+             ended_at_utc = ?
+         WHERE id = ?`
+      )
+      .run(nextState, confirmedAt, endedAt, id);
+    return { ok: true, event: this.getEvent(id)! };
+  }
+
+  listEventsFiltered(
+    filter: {
+      sessionId?: string;
+      sourceId?: string;
+      category?: string;
+      state?: string;
+      search?: string;
+      limit?: number;
+    } = {}
+  ): Array<EventRow & { evidence_count: number }> {
+    const clauses: string[] = [];
+    const params: Array<string | number> = [];
+    if (filter.sessionId) {
+      clauses.push('e.session_id = ?');
+      params.push(filter.sessionId);
+    }
+    if (filter.sourceId) {
+      clauses.push('e.source_id = ?');
+      params.push(filter.sourceId);
+    }
+    if (filter.category) {
+      clauses.push('e.category = ?');
+      params.push(filter.category);
+    }
+    if (filter.state) {
+      clauses.push('e.lifecycle_state = ?');
+      params.push(filter.state);
+    }
+    if (filter.search && filter.search.trim().length > 0) {
+      const pattern = `%${filter.search.trim().toLowerCase()}%`;
+      clauses.push('(LOWER(e.id) LIKE ? OR LOWER(e.event_type) LIKE ? OR LOWER(e.summary) LIKE ?)');
+      params.push(pattern, pattern, pattern);
+    }
+    const whereSql = clauses.length > 0 ? `WHERE ${clauses.join(' AND ')}` : '';
+    const limit = Math.max(1, Math.min(filter.limit ?? 50, 500));
+    params.push(limit);
+    return this.db
+      .query(
+        `SELECT e.*,
+                (SELECT COUNT(*) FROM event_evidence ee WHERE ee.event_id = e.id) AS evidence_count
+         FROM events e
+         ${whereSql}
+         ORDER BY e.started_at_utc DESC, e.id DESC
+         LIMIT ?`
+      )
+      .all(...params) as Array<EventRow & { evidence_count: number }>;
+  }
+
+  listEvents(limit = 50): Array<EventRow & { evidence_count: number }> {
+    return this.listEventsFiltered({ limit });
   }
 
   listModules(): IntelligenceModuleRow[] {

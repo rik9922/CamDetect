@@ -88,6 +88,77 @@ describe('UviDatabase (SQLite 3 WAL persistence)', () => {
     }
   });
 
+  test('persists observations, events, immutable append-only evidence, relationships, and enforces lifecycle transitions (P12)', () => {
+    const db = new UviDatabase(':memory:');
+    try {
+      const s = db.createSession({ sourceId: 'replay-synthetic' });
+      const obs = db.recordObservation({
+        sessionId: s.id,
+        moduleId: 'motion-zones',
+        frameId: 10,
+        observationType: 'zone.entered',
+        value: { note: 'entered', token: 'secret-token' },
+        confidence: 0.9,
+      });
+      expect(obs.frame_id).toBe(10);
+      expect(obs.value_json).toContain('[REDACTED]');
+      expect(db.listObservations(s.id).length).toBe(1);
+
+      const e1 = db.createEvent({
+        sessionId: s.id,
+        sourceId: 'replay-synthetic',
+        eventType: 'zone.entered',
+        category: 'motion',
+        summary: 'Person 01 entered Entry Zone',
+      });
+      const e2 = db.createEvent({
+        sessionId: s.id,
+        sourceId: 'replay-synthetic',
+        eventType: 'gesture.open_palm',
+        category: 'gesture',
+        summary: 'Open palm gesture detected',
+      });
+      db.addEventEvidence({
+        eventId: e1.id,
+        frameIdStart: 10,
+        frameIdEnd: 10,
+        moduleId: 'motion-zones',
+        modelVersion: 'builtin-1.0.0',
+        evidence: { observationId: obs.id },
+      });
+      db.addEventEvidence({
+        eventId: e1.id,
+        frameIdStart: 10,
+        frameIdEnd: 12,
+        moduleId: 'motion-zones',
+        modelVersion: 'builtin-1.0.0',
+        evidence: { frame: 12 },
+      });
+      db.linkEvents(e1.id, e2.id, 'FOLLOWED_BY');
+
+      // Cannot jump directly DETECTED -> CONFIRMED
+      const bad = db.updateEventLifecycle(e1.id, 'CONFIRMED');
+      expect(bad.ok).toBe(false);
+      if (!bad.ok) expect(bad.code).toBe('INVALID_TRANSITION');
+
+      expect(db.updateEventLifecycle(e1.id, 'OBSERVING').ok).toBe(true);
+      const conf = db.updateEventLifecycle(e1.id, 'CONFIRMED');
+      expect(conf.ok).toBe(true);
+      if (conf.ok) {
+        expect(conf.event.confirmed_at_utc).toBeTruthy();
+        expect(conf.event.evidence.length).toBe(2);
+        expect(conf.event.relationships.length).toBe(1);
+      }
+
+      const filtered = db.listEventsFiltered({ state: 'CONFIRMED', category: 'motion', search: 'entry' });
+      expect(filtered.length).toBe(1);
+      expect(filtered[0]?.id).toBe(e1.id);
+      expect(filtered[0]?.evidence_count).toBe(2);
+    } finally {
+      db.close();
+    }
+  });
+
   test('wipeAllLocalData clears operational tables, runs VACUUM, and keeps one redacted audit record', () => {
     const db = new UviDatabase(':memory:');
     try {

@@ -1,5 +1,6 @@
 import {
   CONTRACT_VERSION,
+  isValidEventTransition,
   validateHandLandmarks,
   validatePoseKeypoints,
   validateTemporaryTrack,
@@ -7,6 +8,7 @@ import {
   validateZonePolygon,
   type CameraAdapterType,
   type CameraSessionState,
+  type EventLifecycleState,
   type HandLandmarks,
   type PoseKeypoints,
   type RuntimeHealth,
@@ -14,6 +16,7 @@ import {
   type WsEnvelope,
   type ZonePolygon,
 } from '@uvi/contracts';
+import { containsProhibitedClaim, EventLifecycleEngine } from '@uvi/event-engine';
 import { analyzeHandGeometry } from '@uvi/hands-gestures';
 import { analyzeTrackMotion, ZoneActivityMonitor, type ZoneTrackInput } from '@uvi/motion-zones';
 import { ObjectInteractionMonitor, type ObjectTrackInput } from '@uvi/object-interactions';
@@ -38,6 +41,21 @@ const VALID_CAMERA_STATES = new Set<CameraSessionState>([
 ]);
 
 const VALID_ADAPTER_TYPES = new Set<CameraAdapterType>(['browser', 'usb', 'rtsp', 'replay']);
+
+const VALID_EVENT_STATES = new Set<EventLifecycleState>([
+  'DETECTED',
+  'OBSERVING',
+  'CONFIRMED',
+  'EXPIRED',
+  'RESOLVED',
+  'DISMISSED',
+]);
+
+function csvCell(value: unknown): string {
+  const raw = value === null || value === undefined ? '' : String(value);
+  const safe = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
+  return `"${safe.replaceAll('"', '""')}"`;
+}
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -103,6 +121,7 @@ export function createLocalRuntimeServer(opts: LocalRuntimeServerOptions = {}): 
   const models = opts.modelRegistry ?? new ModelRegistry();
   const worker = opts.workerSupervisor ?? null;
   const limiter = new RateLimiter(opts.rateLimitMax ?? 120, 60_000);
+  const eventEngine = new EventLifecycleEngine();
   const wsClients = new Set<{ send(data: string): void }>();
   const telemetry: LiveTelemetryState = {
     queueDepth: 0,
@@ -144,7 +163,7 @@ export function createLocalRuntimeServer(opts: LocalRuntimeServerOptions = {}): 
     p95LatencyMs: number | null;
   } => ({
     contractVersion: CONTRACT_VERSION,
-    phase: 'P11',
+    phase: 'P12',
     activeProfile: db.getActiveProfile()?.id ?? 'balanced',
     overloaded: telemetry.overloaded,
     overloadReason: telemetry.overloadReason,
@@ -246,7 +265,7 @@ export function createLocalRuntimeServer(opts: LocalRuntimeServerOptions = {}): 
         return Response.json(
           {
             contractVersion: CONTRACT_VERSION,
-            phase: 'P11',
+            phase: 'P12',
             platform: process.platform,
             arch: process.arch,
             bunVersion: Bun.version,
@@ -608,7 +627,7 @@ export function createLocalRuntimeServer(opts: LocalRuntimeServerOptions = {}): 
         return Response.json(
           {
             contractVersion: CONTRACT_VERSION,
-            phase: 'P11',
+            phase: 'P12',
             status: approvedReady > 0 ? 'READY' : 'MODEL_UNAVAILABLE',
             modelLoaded: approvedReady > 0,
             approvedModelsCount: approvedReady,
@@ -877,8 +896,322 @@ export function createLocalRuntimeServer(opts: LocalRuntimeServerOptions = {}): 
         }
       }
 
+      if (req.method === 'GET' && url.pathname === '/api/v1/events/export') {
+        const deny = requireAuth();
+        if (deny) return deny;
+        const format = (url.searchParams.get('format') ?? 'json').toLowerCase();
+        if (format !== 'json' && format !== 'csv') {
+          return Response.json({ error: 'format must be "json" or "csv".' }, { status: 400, headers: corsHeaders });
+        }
+        const stateParam = url.searchParams.get('state') ?? undefined;
+        if (stateParam && !VALID_EVENT_STATES.has(stateParam as EventLifecycleState)) {
+          return Response.json({ error: `Invalid event lifecycle state "${stateParam}".` }, { status: 400, headers: corsHeaders });
+        }
+        const limitRaw = Number(url.searchParams.get('limit') ?? '200');
+        const rows = db.listEventsFiltered({
+          sessionId: url.searchParams.get('sessionId') ?? undefined,
+          sourceId: url.searchParams.get('sourceId') ?? undefined,
+          category: url.searchParams.get('category') ?? undefined,
+          state: stateParam,
+          search: url.searchParams.get('search') ?? undefined,
+          limit: Number.isFinite(limitRaw) ? limitRaw : 200,
+        });
+        const exported = rows.map((r) => db.getEvent(r.id)!);
+        db.recordAudit(correlationId, 'events.exported', { format, count: exported.length });
+        if (format === 'csv') {
+          const header = [
+            'id',
+            'session_id',
+            'source_id',
+            'zone_id',
+            'event_type',
+            'category',
+            'lifecycle_state',
+            'summary',
+            'started_at_utc',
+            'confirmed_at_utc',
+            'ended_at_utc',
+            'evidence_count',
+            'module_ids',
+            'model_versions',
+          ].join(',');
+          const lines = exported.map((ev) =>
+            [
+              ev.id,
+              ev.session_id,
+              ev.source_id,
+              ev.zone_id ?? '',
+              ev.event_type,
+              ev.category,
+              ev.lifecycle_state,
+              ev.summary,
+              ev.started_at_utc,
+              ev.confirmed_at_utc ?? '',
+              ev.ended_at_utc ?? '',
+              ev.evidence.length,
+              [...new Set(ev.evidence.map((e) => e.module_id))].join(';'),
+              [...new Set(ev.evidence.map((e) => e.model_version))].join(';'),
+            ]
+              .map(csvCell)
+              .join(',')
+          );
+          return new Response([header, ...lines].join('\n'), {
+            status: 200,
+            headers: {
+              ...corsHeaders,
+              'content-type': 'text/csv; charset=utf-8',
+              'content-disposition': 'attachment; filename="uvi-events-export.csv"',
+            },
+          });
+        }
+        return Response.json(
+          {
+            exportedAtUtc: new Date().toISOString(),
+            rawVideoIncluded: false,
+            total: exported.length,
+            events: exported,
+          },
+          { headers: corsHeaders }
+        );
+      }
+
+      if (req.method === 'POST' && url.pathname === '/api/v1/events/ingest') {
+        const deny = requireAuth();
+        if (deny) return deny;
+        const body = await readJsonBodyBounded(req);
+        if (!body.ok) return Response.json({ error: body.error }, { status: body.status, headers: corsHeaders });
+        if (!isPlainObject(body.data)) {
+          return Response.json({ error: 'Event ingest payload must be a JSON object.' }, { status: 400, headers: corsHeaders });
+        }
+        const topRaw = validateWsEnvelope({
+          contractVersion: CONTRACT_VERSION,
+          type: 'event.ingest',
+          correlationId,
+          sentAtUtc: new Date().toISOString(),
+          payload: body.data,
+        });
+        if (!topRaw.ok) {
+          return Response.json({ error: topRaw.errors.join('; ') }, { status: 400, headers: corsHeaders });
+        }
+        const d = body.data;
+        const sessionId = typeof d.sessionId === 'string' ? d.sessionId.trim() : '';
+        const sourceId = typeof d.sourceId === 'string' ? d.sourceId.trim() : '';
+        const eventType = typeof d.eventType === 'string' ? d.eventType.trim() : '';
+        const category = typeof d.category === 'string' ? d.category.trim() : '';
+        const summary = typeof d.summary === 'string' ? d.summary.trim() : '';
+        const moduleId = typeof d.moduleId === 'string' ? d.moduleId.trim() : '';
+        const modelVersion = typeof d.modelVersion === 'string' ? d.modelVersion.trim() : '';
+        const frameId = typeof d.frameId === 'number' ? d.frameId : NaN;
+        const monotonicMs = typeof d.monotonicMs === 'number' ? d.monotonicMs : NaN;
+        if (!sessionId || !sourceId || !eventType || !category || !summary || !moduleId || !modelVersion) {
+          return Response.json(
+            { error: 'sessionId, sourceId, eventType, category, summary, moduleId, and modelVersion are required.' },
+            { status: 400, headers: corsHeaders }
+          );
+        }
+        if (!Number.isInteger(frameId) || frameId <= 0) {
+          return Response.json({ error: 'frameId must be a positive integer.' }, { status: 400, headers: corsHeaders });
+        }
+        if (!Number.isFinite(monotonicMs) || monotonicMs < 0) {
+          return Response.json({ error: 'monotonicMs must be a finite non-negative number.' }, { status: 400, headers: corsHeaders });
+        }
+        if (containsProhibitedClaim(summary)) {
+          return Response.json(
+            { error: 'Event summary contains a prohibited identity, emotion, demographic, or medical claim.' },
+            { status: 400, headers: corsHeaders }
+          );
+        }
+        if (!db.getSession(sessionId)) {
+          return Response.json({ error: `Session "${sessionId}" not found.` }, { status: 404, headers: corsHeaders });
+        }
+        if (!db.getCamera(sourceId)) {
+          return Response.json({ error: `Camera source "${sourceId}" not found.` }, { status: 404, headers: corsHeaders });
+        }
+        const zoneId = typeof d.zoneId === 'string' && d.zoneId.trim() ? d.zoneId.trim() : null;
+        if (zoneId && !db.getZone(zoneId)) {
+          return Response.json({ error: `Zone "${zoneId}" not found.` }, { status: 404, headers: corsHeaders });
+        }
+        const trackId = typeof d.trackId === 'string' && d.trackId.trim() ? d.trackId.trim() : null;
+        const confidence = typeof d.confidence === 'number' && Number.isFinite(d.confidence) ? d.confidence : null;
+        const observedAtUtc =
+          typeof d.observedAtUtc === 'string' && !Number.isNaN(Date.parse(d.observedAtUtc))
+            ? d.observedAtUtc
+            : new Date().toISOString();
+        const evidencePayload = isPlainObject(d.evidencePayload) ? d.evidencePayload : {};
+        const ruleOverride = isPlainObject(d.rule)
+          ? {
+              ...(typeof d.rule.minConfirmFrames === 'number' ? { minConfirmFrames: d.rule.minConfirmFrames } : {}),
+              ...(typeof d.rule.maxGapFrames === 'number' ? { maxGapFrames: d.rule.maxGapFrames } : {}),
+              ...(typeof d.rule.cooldownMs === 'number' ? { cooldownMs: d.rule.cooldownMs } : {}),
+            }
+          : undefined;
+
+        let ingested: ReturnType<EventLifecycleEngine['ingest']>;
+        try {
+          ingested = eventEngine.ingest(
+            {
+              sessionId,
+              sourceId,
+              zoneId,
+              trackId,
+              eventType,
+              category,
+              summary,
+              frameId,
+              moduleId,
+              modelVersion,
+              confidence,
+              observedAtUtc,
+              monotonicMs,
+              evidencePayload,
+            },
+            ruleOverride
+          );
+        } catch (err) {
+          return Response.json(
+            { error: err instanceof Error ? err.message : String(err) },
+            { status: 400, headers: corsHeaders }
+          );
+        }
+
+        const obs = db.recordObservation({
+          sessionId,
+          moduleId,
+          trackId,
+          frameId,
+          observationType: eventType,
+          value: { summary, ...evidencePayload },
+          confidence,
+          observedAtUtc,
+        });
+
+        for (const expiredId of ingested.expiredEventIds) {
+          db.updateEventLifecycle(expiredId, 'EXPIRED', observedAtUtc);
+        }
+
+        if (ingested.fromState === null) {
+          db.createEvent({
+            id: ingested.event.id,
+            sessionId,
+            sourceId,
+            zoneId,
+            eventType,
+            category,
+            lifecycleState: ingested.event.lifecycleState,
+            summary,
+            startedAtUtc: ingested.event.startedAtUtc,
+          });
+          db.addEventEvidence({
+            eventId: ingested.event.id,
+            frameIdStart: ingested.evidenceAdded.frameIdStart,
+            frameIdEnd: ingested.evidenceAdded.frameIdEnd,
+            moduleId: ingested.evidenceAdded.moduleId,
+            modelVersion: ingested.evidenceAdded.modelVersion,
+            evidence: { observationId: obs.id, ...evidencePayload },
+            createdAtUtc: ingested.evidenceAdded.capturedAtUtc,
+          });
+        } else if (!ingested.suppressedByCooldown) {
+          if (ingested.transitioned) {
+            db.updateEventLifecycle(ingested.event.id, ingested.event.lifecycleState, observedAtUtc);
+          }
+          db.addEventEvidence({
+            eventId: ingested.event.id,
+            frameIdStart: ingested.evidenceAdded.frameIdStart,
+            frameIdEnd: ingested.evidenceAdded.frameIdEnd,
+            moduleId: ingested.evidenceAdded.moduleId,
+            modelVersion: ingested.evidenceAdded.modelVersion,
+            evidence: { observationId: obs.id, ...evidencePayload },
+            createdAtUtc: ingested.evidenceAdded.capturedAtUtc,
+          });
+        }
+
+        const stored = db.getEvent(ingested.event.id);
+        db.recordAudit(correlationId, 'event.ingested', {
+          eventId: ingested.event.id,
+          state: ingested.event.lifecycleState,
+          fromState: ingested.fromState,
+          suppressedByCooldown: ingested.suppressedByCooldown,
+          observationId: obs.id,
+        });
+        broadcast('event.updated', correlationId, {
+          event: stored,
+          transitioned: ingested.transitioned,
+          suppressedByCooldown: ingested.suppressedByCooldown,
+        });
+        return Response.json(
+          {
+            event: stored,
+            transitioned: ingested.transitioned,
+            fromState: ingested.fromState,
+            suppressedByCooldown: ingested.suppressedByCooldown,
+            expiredEventIds: ingested.expiredEventIds,
+            observationId: obs.id,
+          },
+          { status: ingested.fromState === null ? 201 : 200, headers: corsHeaders }
+        );
+      }
+
+      const eventStateMatch = url.pathname.match(/^\/api\/v1\/events\/([^/]+)\/state$/);
+      if (req.method === 'PATCH' && eventStateMatch) {
+        const deny = requireAuth();
+        if (deny) return deny;
+        const eventId = safeDecodeParam(eventStateMatch[1]!);
+        if (eventId === null) {
+          return Response.json({ error: 'Malformed URL parameter encoding.' }, { status: 400, headers: corsHeaders });
+        }
+        const body = await readJsonBodyBounded(req);
+        if (!body.ok) return Response.json({ error: body.error }, { status: body.status, headers: corsHeaders });
+        if (!isPlainObject(body.data)) {
+          return Response.json({ error: 'State payload must be a JSON object.' }, { status: 400, headers: corsHeaders });
+        }
+        const nextState = typeof body.data.state === 'string' ? body.data.state.trim() : '';
+        if (!VALID_EVENT_STATES.has(nextState as EventLifecycleState)) {
+          return Response.json({ error: `Invalid event lifecycle state "${nextState}".` }, { status: 400, headers: corsHeaders });
+        }
+        const res = db.updateEventLifecycle(eventId, nextState as EventLifecycleState);
+        if (!res.ok) {
+          return Response.json(
+            { error: res.message },
+            { status: res.code === 'NOT_FOUND' ? 404 : 409, headers: corsHeaders }
+          );
+        }
+        const inMem = eventEngine.getEvent(eventId);
+        if (inMem && isValidEventTransition(inMem.lifecycleState, nextState as EventLifecycleState)) {
+          eventEngine.transition(eventId, nextState as EventLifecycleState);
+        }
+        db.recordAudit(correlationId, 'event.state_updated', { eventId, state: nextState });
+        broadcast('event.updated', correlationId, { event: res.event, transitioned: true });
+        return Response.json({ event: res.event }, { headers: corsHeaders });
+      }
+
+      const eventDetailMatch = url.pathname.match(/^\/api\/v1\/events\/([^/]+)$/);
+      if (req.method === 'GET' && eventDetailMatch) {
+        const eventId = safeDecodeParam(eventDetailMatch[1]!);
+        if (eventId === null) {
+          return Response.json({ error: 'Malformed URL parameter encoding.' }, { status: 400, headers: corsHeaders });
+        }
+        const ev = db.getEvent(eventId);
+        if (!ev) {
+          return Response.json({ error: `Event "${eventId}" not found.` }, { status: 404, headers: corsHeaders });
+        }
+        return Response.json({ event: ev }, { headers: corsHeaders });
+      }
+
       if (req.method === 'GET' && url.pathname === '/api/v1/events') {
-        return Response.json({ events: db.listEvents() }, { headers: corsHeaders });
+        const stateParam = url.searchParams.get('state') ?? undefined;
+        if (stateParam && !VALID_EVENT_STATES.has(stateParam as EventLifecycleState)) {
+          return Response.json({ error: `Invalid event lifecycle state "${stateParam}".` }, { status: 400, headers: corsHeaders });
+        }
+        const limitRaw = Number(url.searchParams.get('limit') ?? '50');
+        const events = db.listEventsFiltered({
+          sessionId: url.searchParams.get('sessionId') ?? undefined,
+          sourceId: url.searchParams.get('sourceId') ?? undefined,
+          category: url.searchParams.get('category') ?? undefined,
+          state: stateParam,
+          search: url.searchParams.get('search') ?? undefined,
+          limit: Number.isFinite(limitRaw) ? limitRaw : 50,
+        });
+        return Response.json({ events, total: events.length }, { headers: corsHeaders });
       }
 
       if (req.method === 'GET' && url.pathname === '/api/v1/privacy') {
@@ -889,6 +1222,7 @@ export function createLocalRuntimeServer(opts: LocalRuntimeServerOptions = {}): 
         const deny = requireAuth();
         if (deny) return deny;
         const res = db.wipeAllLocalData(correlationId);
+        eventEngine.reset();
         return Response.json({ wiped: true, ...res }, { headers: corsHeaders });
       }
 
@@ -984,7 +1318,7 @@ export function createLocalRuntimeServer(opts: LocalRuntimeServerOptions = {}): 
     },
   });
 
-  logger.info('Local runtime listening', { host: cfg.host, port: server.port, phase: 'P11' });
+  logger.info('Local runtime listening', { host: cfg.host, port: server.port, phase: 'P12' });
 
   return {
     server,

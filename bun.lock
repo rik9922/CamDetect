@@ -14,6 +14,7 @@
       "version": "0.1.0",
       "dependencies": {
         "@uvi/contracts": "workspace:*",
+        "@uvi/event-engine": "workspace:*",
         "@uvi/hands-gestures": "workspace:*",
         "@uvi/motion-zones": "workspace:*",
         "@uvi/object-interactions": "workspace:*",
@@ -35,6 +36,13 @@
     "packages/contracts": {
       "name": "@uvi/contracts",
       "version": "1.0.0",
+    },
+    "packages/event-engine": {
+      "name": "@uvi/event-engine",
+      "version": "1.0.0",
+      "dependencies": {
+        "@uvi/contracts": "workspace:*",
+      },
     },
     "packages/frame-pipeline": {
       "name": "@uvi/frame-pipeline",
@@ -142,6 +150,8 @@
     "@uvi/camera-interfaces": ["@uvi/camera-interfaces@workspace:packages/camera-interfaces"],
 
     "@uvi/contracts": ["@uvi/contracts@workspace:packages/contracts"],
+
+    "@uvi/event-engine": ["@uvi/event-engine@workspace:packages/event-engine"],
 
     "@uvi/frame-pipeline": ["@uvi/frame-pipeline@workspace:packages/frame-pipeline"],
 

@@ -5,6 +5,7 @@
   "type": "module",
   "dependencies": {
     "@uvi/contracts": "workspace:*",
+    "@uvi/event-engine": "workspace:*",
     "@uvi/hands-gestures": "workspace:*",
     "@uvi/motion-zones": "workspace:*",
     "@uvi/object-interactions": "workspace:*",

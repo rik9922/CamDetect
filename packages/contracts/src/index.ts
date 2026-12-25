@@ -273,6 +273,38 @@ export interface EvidenceReference {
   capturedAtUtc: string;
 }
 
+export interface EventRuleConfig {
+  minConfirmFrames: number;
+  maxGapFrames: number;
+  cooldownMs: number;
+}
+
+export interface EventCandidateInput {
+  sessionId: string;
+  sourceId: string;
+  zoneId?: string | null;
+  trackId?: string | null;
+  eventType: string;
+  category: string;
+  summary: string;
+  frameId: number;
+  moduleId: string;
+  modelVersion: string;
+  confidence?: number | null;
+  observedAtUtc?: string;
+  monotonicMs: number;
+  evidencePayload?: Record<string, unknown>;
+}
+
+export interface EventTimelineFilter {
+  sessionId?: string;
+  sourceId?: string;
+  category?: string;
+  state?: EventLifecycleState;
+  search?: string;
+  limit?: number;
+}
+
 export interface ConfirmedEvent {
   id: string;
   sessionId: string;
@@ -683,5 +715,33 @@ export function validateZonePolygon(input: unknown): ValidationResult {
     });
   }
   scanForbiddenWsValues(z, errors, 'zonePolygon');
+  return { ok: errors.length === 0, errors };
+}
+
+export function validateEvidenceReference(input: unknown): ValidationResult {
+  const errors: string[] = [];
+  if (!input || typeof input !== 'object' || Array.isArray(input)) {
+    return { ok: false, errors: ['EvidenceReference must be a plain object'] };
+  }
+  const e = input as Record<string, unknown>;
+  for (const key of ['eventId', 'sessionId', 'moduleId', 'modelVersion'] as const) {
+    if (typeof e[key] !== 'string' || (e[key] as string).trim().length === 0) {
+      errors.push(`${key} must be a non-empty string`);
+    }
+  }
+  if (typeof e.frameIdStart !== 'number' || !Number.isInteger(e.frameIdStart) || e.frameIdStart <= 0) {
+    errors.push('frameIdStart must be a positive integer');
+  }
+  if (
+    typeof e.frameIdEnd !== 'number' ||
+    !Number.isInteger(e.frameIdEnd) ||
+    (typeof e.frameIdStart === 'number' && e.frameIdEnd < e.frameIdStart)
+  ) {
+    errors.push('frameIdEnd must be an integer >= frameIdStart');
+  }
+  if (typeof e.capturedAtUtc !== 'string' || Number.isNaN(Date.parse(e.capturedAtUtc))) {
+    errors.push('capturedAtUtc must be a valid ISO timestamp');
+  }
+  scanForbiddenWsValues(e, errors, 'evidenceReference');
   return { ok: errors.length === 0, errors };
 }

@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { createWebShellServer } from './server';
 
-describe('@uvi/web (P11 Camera Studio with proximity & interactions overlay)', () => {
+describe('@uvi/web (P12 Camera Studio with Events & Timeline panel)', () => {
   test('serves allowlisted HTML, CSS, JS, and synthetic MP4 replay fixture with traversal protection', async () => {
     const srv = createWebShellServer(0);
     try {
@@ -39,6 +39,13 @@ describe('@uvi/web (P11 Camera Studio with proximity & interactions overlay)', (
       expect(html).toContain('id="confidenceSlider"');
       expect(html).toContain('Model Unavailable');
       expect(html).toContain('zero fabricated detections');
+      expect(html).toContain('id="eventsPanel"');
+      expect(html).toContain('id="eventStateFilter"');
+      expect(html).toContain('id="eventCategoryFilter"');
+      expect(html).toContain('id="eventSearchInput"');
+      expect(html).toContain('id="eventsList"');
+      expect(html).toContain('id="eventDetailPanel"');
+      expect(html).toContain('No confirmed events yet');
 
       // Never fake LIVE on initial load or include prohibited copy
       expect(html).not.toMatch(/>\s*LIVE\s*</);
@@ -65,6 +72,8 @@ describe('@uvi/web (P11 Camera Studio with proximity & interactions overlay)', (
       expect(js).toContain('renderPose');
       expect(js).toContain('renderZones');
       expect(js).toContain('renderProximities');
+      expect(js).toContain('refreshEvents');
+      expect(js).toContain('selectEventDetail');
       expect(js).toContain('2D only');
       expect(js).toContain('non-medical');
       expect(js).toContain('data-layer="detection"');

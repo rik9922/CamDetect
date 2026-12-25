@@ -97,3 +97,10 @@ All notable changes to Universal Visual Intelligence (UVI) are documented here.
 - Created `@uvi/object-interactions` and pure-stdlib Python parity (`engines/vision/uvi_vision/interactions.py`) with temporal hold gating, object-only zone occupancy, and mandatory `PROXIMITY_UNCERTAINTY_NOTE`.
 - Seeded `object-interactions` module in SQLite, added `interactions_evaluate` worker IPC, `POST /api/v1/interactions/evaluate`, and Studio `#toggleProximityOverlay` + safe SVG `renderProximities()`.
 - Verified end-to-end via `/opt/homebrew/bin/bun run verify` (`103/103` tests green) plus stock Python `3.12` stdlib check (`22 ok, 1 skipped`).
+
+### Added — P12 (Event Lifecycle Engine, Immutable Evidence Store & Timeline)
+- Extended `@uvi/contracts` with `EventRuleConfig`, `EventCandidateInput`, `EventTimelineFilter`, and `validateEvidenceReference()` (`FRM-004` + frame bounds).
+- Created `@uvi/event-engine` (`EventLifecycleEngine`) enforcing `minConfirmFrames >= 3`, `DETECTED → OBSERVING → CONFIRMED → RESOLVED | EXPIRED | DISMISSED`, cooldown deduplication, gap/stale expiry, deep-clone evidence immutability, and prohibited-claim rejection.
+- Added `UviDatabase` persistence for `visual_observations`, `events`, append-only `event_evidence`, and `event_relationships`, plus `GET /api/v1/events`, `GET /api/v1/events/:id`, `POST /api/v1/events/ingest`, `PATCH /api/v1/events/:id/state` (`409` on invalid transition), and auth-protected `GET /api/v1/events/export` (JSON & formula-safe CSV).
+- Updated `engines/vision/uvi_vision/health.py` to `P12` and added live Studio **Events & Timeline** panel (`#eventsPanel`) with filters, honest empty state, and safe DOM provenance details.
+- Verified end-to-end via `/opt/homebrew/bin/bun install --frozen-lockfile --dry-run && /opt/homebrew/bin/bun run verify` (`111/111` tests green) plus stock Python `3.12` stdlib check (`22 ok, 1 skipped`).

@@ -1,34 +1,34 @@
-Current phase: P11
+Current phase: P12
 Phase status: PASS
-Previous phases: Stage 1 figma-plugin reverification (PASS — mock-verified), P00 (BLOCKED on live webcam/mediapipe/Ollama VLM; .venv decode + ORT CoreML measured), P01 (PASS), P02–P09 (PASS — CI green), P10 (PASS)
+Previous phases: Stage 1 figma-plugin reverification (PASS — mock-verified), P00 (BLOCKED on live webcam/mediapipe/Ollama VLM; .venv decode + ORT CoreML measured), P01 (PASS), P02–P11 (PASS — CI green)
 Implemented:
-- P10 hardening: validate every inline entry in `body.data.zones` via `validateZonePolygon()` inside `POST /api/v1/motion/evaluate` (`400` on invalid polygon).
-- `@uvi/contracts`: `ObjectZoneOccupancy`, `HandObjectProximity`.
-- `@uvi/object-interactions`: `pointToBoxDistanceNorm()`, `ObjectInteractionMonitor` (temporal hold, ignores `person` tracks for object-zone occupancy, mandatory `PROXIMITY_UNCERTAINTY_NOTE`).
-- Python parity (`engines/vision/uvi_vision/interactions.py`, pure stdlib): mirrored distance & monitor, updated `health.py` to `P11`, added worker `interactions_evaluate` IPC command.
-- Local runtime: seeded `object-interactions`, `interactions_evaluate` IPC in `VisionWorkerSupervisor`, auth-protected `POST /api/v1/interactions/evaluate`, `phase: 'P11'`.
-- Camera Studio UI (`apps/web`): `#toggleProximityOverlay`, safe SVG `renderProximities()` (`near · 2D only`).
+- `@uvi/contracts`: `EventRuleConfig`, `EventCandidateInput`, `EventTimelineFilter`, `validateEvidenceReference()`.
+- `@uvi/event-engine`: `EventLifecycleEngine` (`minConfirmFrames >= 3`, `DETECTED → OBSERVING → CONFIRMED → RESOLVED | EXPIRED | DISMISSED`, cooldown deduplication, gap/stale expiry, deep-clone immutability, `containsProhibitedClaim()`).
+- Local runtime (`apps/local-runtime`): `UviDatabase` methods for `visual_observations`, `events`, append-only `event_evidence`, `event_relationships`, `updateEventLifecycle()`, and `listEventsFiltered()`; REST/WS endpoints `GET /api/v1/events`, `GET /api/v1/events/:id`, `POST /api/v1/events/ingest`, `PATCH /api/v1/events/:id/state` (`409` on invalid transition), and auth-protected `GET /api/v1/events/export` (JSON & formula-safe CSV); `phase: 'P12'`.
+- Python vision health parity: `engines/vision/uvi_vision/health.py` updated to `phase: "P12"`.
+- Camera Studio UI (`apps/web`): live clickable **Events & Timeline** sidebar item, `#eventsPanel` with state/category/search filters, honest empty state, and `#eventDetailPanel` showing immutable evidence provenance via safe `textContent`.
 Evidence:
-- /opt/homebrew/bin/bun run verify && /opt/homebrew/bin/python3.12 -m unittest discover -s engines/vision/tests -p "test_*.py" -v — exit 0
+- /opt/homebrew/bin/bun install && /opt/homebrew/bin/bun install --frozen-lockfile --dry-run && /opt/homebrew/bin/bun run verify && /opt/homebrew/bin/python3.12 -m unittest discover -s engines/vision/tests -p "test_*.py" -v — exit 0
   - frozen-lockfile: PASS
-  - lint: PASS (52 markdown files, 36 app/package source files)
-  - typecheck: PASS (strict tsc --noEmit across 12 packages/apps)
-  - test:ts: 67 pass, 0 fail (10,577 expect() calls across 16 files, 470ms)
-  - test:py (.venv): 23 pass, 0 fail (0.020s)
+  - lint: PASS (53 markdown files, 37 app/package source files)
+  - typecheck: PASS (strict tsc --noEmit across 13 packages/apps)
+  - test:ts: 75 pass, 0 fail (across 17 files, 552ms)
+  - test:py (.venv): 23 pass, 0 fail (0.031s)
   - test:py (stock Python 3.12): 22 ok, 1 skipped, 0 fail (0.012s)
-  - test:figma: 13 pass, 0 fail (35,284 expect() calls, 414ms)
+  - test:figma: 13 pass, 0 fail (35,284 expect() calls, 420ms)
 Files changed:
-- packages/contracts/src/index.ts
-- packages/object-interactions/{package.json,tsconfig.json,src/{proximity,index,object-interactions.test}.ts}
-- engines/vision/{uvi_vision/{interactions,health,worker}.py,tests/{test_interactions,test_health,test_worker}.py}
-- apps/local-runtime/{package.json,src/{db,db.test,worker-supervisor,worker-supervisor.test,server,server.test}.ts}
-- apps/web/src/{index.html,studio.js,app.test.ts}
+- packages/contracts/src/{index,contracts.test}.ts
+- packages/event-engine/{package.json,tsconfig.json,src/{index,event-engine.test}.ts}
+- apps/local-runtime/{package.json,src/{db,db.test,server,server.test}.ts}
+- engines/vision/{uvi_vision/health.py,tests/test_health.py}
+- apps/web/src/{index.html,styles.css,studio.js,app.test.ts}
 - package.json, bun.lock
-- docs/phases/P11_REPORT.md, docs/implementation/IMPLEMENTATION_STATUS.md, docs/product/REQUIREMENTS_TRACEABILITY.md, README.md, CHANGELOG.md
+- docs/phases/P12_REPORT.md, docs/implementation/IMPLEMENTATION_STATUS.md, docs/product/REQUIREMENTS_TRACEABILITY.md, README.md, CHANGELOG.md
 Performance measurements:
-- Full `bun run verify` (lint + 12 strict `tsc` + 103 tests) green in ~1.2s wall time.
-- Python `.venv` vision test suite (23 tests): `0.020s`; stock Python `3.12`: `0.012s`.
+- Full `bun run verify` (lint + 13 strict `tsc` + 111 tests) green in ~1.3s wall time.
+- Python `.venv` vision test suite (23 tests): `0.031s`; stock Python `3.12`: `0.012s`.
 Known issues:
+- Info — Persistent local runtime daemon on `127.0.0.1:4310` remains on `P11` until the user chooses to restart it (kept alive per explicit instruction). `apps/web` serves P12 UI live from disk on `http://127.0.0.1:4174`.
 - High (for live detections/landmarks) — No pretrained model checkpoint is approved yet (`UNDER_EVALUATION`)
 - High (for optional AI) — POC C Ollama daemon stopped & no VLM pulled (`127.0.0.1:11434`)
 - Medium — Physical webcam check & 30-min live browser endurance soak remain manual
@@ -37,6 +37,6 @@ Known issues:
 Licence/privacy/security blockers:
 - No pretrained model checkpoint is approved yet; runtime refuses unapproved or hash-mismatched weights.
 Next phase prerequisites:
-- P11 automated engineering gate satisfied; ready for **P12 — Event Engine, Evidence Store & Timeline**.
+- P12 automated engineering gate satisfied; ready for **P13 — Local AI Companion (Grounded Q&A & Evidence Citations)**.
 Next exact action:
-- Proceed to **P12 — Event Engine, Evidence Store & Timeline (`EVT-001` / `EVT-002` / `EVT-003`)**.
+- Proceed to **P13 — Local AI Companion (`AI-001`..`AI-003`)**.
