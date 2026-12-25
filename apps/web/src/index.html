@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Universal Visual Intelligence — Live Camera Studio (P12)</title>
+  <title>Universal Visual Intelligence — Live Camera Studio (P13)</title>
   <link rel="stylesheet" href="/styles.css" />
 </head>
 <body>
@@ -35,10 +35,10 @@
           <span>Events &amp; Timeline</span>
           <span class="nav-tag">P12</span>
         </a>
-        <span class="nav-item disabled">
+        <a href="#aiCompanionPanel" class="nav-item">
           <span>AI Companion</span>
           <span class="nav-tag">P13</span>
-        </span>
+        </a>
       </nav>
 
       <div class="nav-group-label">Operations</div>
@@ -67,7 +67,7 @@
         <span id="sidebarRuntimeDot" class="dot"></span>
         <span id="sidebarRuntimeText">Checking local runtime…</span>
       </div>
-      <div>127.0.0.1 loopback · Zero cloud<br />UVI v0.1.0 · P12 Events &amp; Timeline</div>
+      <div>127.0.0.1 loopback · Zero cloud<br />UVI v0.1.0 · P13 AI Companion</div>
     </div>
   </aside>
 
@@ -312,6 +312,30 @@
           </ul>
           <div id="eventDetailPanel" class="event-detail">
             Select an event above to inspect immutable evidence provenance.
+          </div>
+        </section>
+
+        <section id="aiCompanionPanel" class="card" aria-label="AI Companion">
+          <div class="card-header">
+            <h2>AI Companion</h2>
+            <span id="aiStatusPill" class="pill pill-warning">VLM Offline · Evidence Only</span>
+          </div>
+          <p class="subtle">
+            AI interpretation only — grounded in confirmed local evidence. Never infers identity, emotion, or intent.
+          </p>
+          <div class="ai-prompts" aria-label="Suggested questions">
+            <button type="button" class="ai-prompt-chip" data-prompt="What is visible in the current camera?">What is visible?</button>
+            <button type="button" class="ai-prompt-chip" data-prompt="How many people are currently detected?">People count</button>
+            <button type="button" class="ai-prompt-chip" data-prompt="Describe the last confirmed event.">Last confirmed event</button>
+            <button type="button" class="ai-prompt-chip" data-prompt="What gestures were detected?">Gestures</button>
+          </div>
+          <div class="ai-form">
+            <input id="aiQuestionInput" type="text" placeholder="Ask about confirmed events or visible tracks…" aria-label="Ask AI Companion" />
+            <input id="aiTokenInput" type="password" placeholder="Local pairing token (x-uvi-token, memory only)" aria-label="Local pairing token" autocomplete="off" />
+            <button id="aiAskBtn" type="button" class="btn-primary">Ask</button>
+          </div>
+          <div id="aiResponseBox" class="ai-response">
+            Ask a question to inspect evidence-grounded facts, references, and uncertainty limits.
           </div>
         </section>
 

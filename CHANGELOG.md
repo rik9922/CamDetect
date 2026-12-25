@@ -104,3 +104,10 @@ All notable changes to Universal Visual Intelligence (UVI) are documented here.
 - Added `UviDatabase` persistence for `visual_observations`, `events`, append-only `event_evidence`, and `event_relationships`, plus `GET /api/v1/events`, `GET /api/v1/events/:id`, `POST /api/v1/events/ingest`, `PATCH /api/v1/events/:id/state` (`409` on invalid transition), and auth-protected `GET /api/v1/events/export` (JSON & formula-safe CSV).
 - Updated `engines/vision/uvi_vision/health.py` to `P12` and added live Studio **Events & Timeline** panel (`#eventsPanel`) with filters, honest empty state, and safe DOM provenance details.
 - Verified end-to-end via `/opt/homebrew/bin/bun install --frozen-lockfile --dry-run && /opt/homebrew/bin/bun run verify` (`111/111` tests green) plus stock Python `3.12` stdlib check (`22 ok, 1 skipped`).
+
+### Added — P13 (P12 Hardening & Local AI Companion)
+- Hardened P12: added `EventLifecycleEngine.expireAllActive()`, `UviDatabase.getTrackedEntity()` / `expireOpenEvents()`, `trackId` existence/session validation on `POST /api/v1/events/ingest` (`404`/`400`), and open-event expiry on `POST /api/v1/stop-all`.
+- Extended `@uvi/contracts` with `AiVlmStatus`, `AiCompanionStatus`, `AiQuestionRequest`, `AiEvidenceContext`, `AiCompanionResponse`, and `validateAiQuestionRequest()`.
+- Created `@uvi/ai-companion` with strict loopback `OllamaLoopbackClient`, `isProhibitedQuestion()`, anti-hallucination `enforceGroundingGuard()`, deterministic `answerFromEvidenceOnly()`, and `LocalAiCompanion`.
+- Added `GET /api/v1/ai/status` and auth-protected `POST /api/v1/ai/ask` (grounded strictly in `CONFIRMED` events + active non-expired tracks, audited & WS-broadcast), updated `health.py` to `P13`, and added live Studio **AI Companion** panel (`#aiCompanionPanel`).
+- Verified end-to-end via `/opt/homebrew/bin/bun install --frozen-lockfile --dry-run && /opt/homebrew/bin/bun run verify` (`119/119` tests green) plus stock Python `3.12` stdlib check (`22 ok, 1 skipped`).

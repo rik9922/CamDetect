@@ -1,6 +1,6 @@
 # Requirements Traceability Matrix — UVI
 
-- **Updated**: 2026-12-25 (P12)
+- **Updated**: 2026-12-25 (P13)
 - **Status values**: `SPECIFIED`, `DESIGNED_IN_FIGMA_PLUGIN`, `POC_TESTED`, `IMPLEMENTED`, `VERIFIED`, `BLOCKED`
 
 | Req ID | Priority | Phase | Design Reference (`figma-plugin`) | Code / POC | Verification / Evidence | Status |
@@ -18,7 +18,7 @@
 | `MOT-001` | P1 | P10 | P01 `Motion Analysis Detail`, P02 `Trajectory Visualisation` | `packages/motion-zones/`, `engines/vision/uvi_vision/motion.py`, `apps/local-runtime/src/{db,server}.ts`, `apps/web/src/studio.js` | `motion-zones.test.ts` + `test_motion.py` + `server.test.ts` (uncalibrated `null` speed, calibrated `m/s`, zone CRUD) | `VERIFIED` |
 | `OBJ-001` | P1 | P11 | P01 `Object Intelligence Detail`, `Environment Detail` | `packages/object-interactions/`, `engines/vision/uvi_vision/interactions.py`, `apps/local-runtime/src/server.ts`, `apps/web/src/studio.js` | `object-interactions.test.ts` + `test_interactions.py` + `server.test.ts` (`PROXIMITY_UNCERTAINTY_NOTE`, temporal hold) | `VERIFIED` |
 | `EVT-001`..`EVT-003` | P0 | P12 | P00 `Event Lifecycle Matrix`, P01 `Events & Timeline`, `Drawer`, `Evidence` | `packages/event-engine/`, `apps/local-runtime/src/{db,server}.ts`, `apps/web/src/{index.html,styles.css,studio.js}` | `event-engine.test.ts`, `db.test.ts`, `server.test.ts`, `app.test.ts` (multi-frame confirmation, immutable evidence, timeline/detail/export API & UI) | `VERIFIED` |
-| `AI-001`..`AI-003` | P1 | P13 | P01 `AI Companion Workspace` & `Evidence References` | `packages/contracts/src/index.ts`, `poc/poc-c-local-ai/` | `contracts.test.ts` validates grounded commentary; live Ollama `BLOCKED_OLLAMA_UNAVAILABLE` | `POC_TESTED` |
+| `AI-001`..`AI-003` | P1 | P13 | P01 `AI Companion Workspace` & `Evidence References` | `packages/ai-companion/`, `apps/local-runtime/src/server.ts`, `apps/web/src/{index.html,styles.css,studio.js}` | `ai-companion.test.ts` + `server.test.ts` + `app.test.ts` (loopback-only, abstention, anti-hallucination guard; live Ollama stopped) | `VERIFIED` |
 | `FUN-001` | P2 | P14 | P02 `Experiences` (4 screens) | Not started | Scheduled P14 | `DESIGNED_IN_FIGMA_PLUGIN` |
 | `AUT-001`..`AUT-002` | P2 | P14 | P02 `Automations` (7 screens) | `packages/contracts/src/index.ts` (`validateAutomationRule`) | `contracts.test.ts` allows only safe local actions & `cooldownMs >= 250` (`6 pass, 0 fail`) | `POC_TESTED` |
 | `ANA-001`..`ANA-002` | P1 | P15 | P02 `Analytics & Reports` (7 screens) | Not started | Scheduled P15 | `DESIGNED_IN_FIGMA_PLUGIN` |

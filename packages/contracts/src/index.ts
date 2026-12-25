@@ -330,6 +330,57 @@ export interface GroundedCommentary {
   generatedAtUtc: string;
 }
 
+export type AiVlmStatus = 'READY' | 'OLLAMA_UNAVAILABLE' | 'NO_LOCAL_MODEL';
+
+export interface AiCompanionStatus {
+  loopbackOnly: true;
+  endpoint: string;
+  vlmReachable: boolean;
+  vlmStatus: AiVlmStatus;
+  installedModels: string[];
+  groundingMode: 'ollama-vlm' | 'evidence-only';
+  checkedAtUtc: string;
+}
+
+export interface AiQuestionRequest {
+  question: string;
+  sessionId?: string;
+  eventIds?: string[];
+  maxEvents?: number;
+  preferVlm?: boolean;
+}
+
+export interface AiEvidenceEventItem {
+  id: string;
+  eventType: string;
+  category: string;
+  summary: string;
+  startedAtUtc: string;
+  confirmedAtUtc?: string | null;
+  frameRange?: string;
+}
+
+export interface AiEvidenceTrackItem {
+  trackId: string;
+  tempLabel: string;
+  entityClass: string;
+  lastFrameId: number;
+}
+
+export interface AiEvidenceContext {
+  sessionId?: string;
+  confirmedEvents: AiEvidenceEventItem[];
+  activeTracks: AiEvidenceTrackItem[];
+}
+
+export interface AiCompanionResponse {
+  question: string;
+  commentary: GroundedCommentary;
+  vlmUsed: boolean;
+  vlmStatus: AiVlmStatus;
+  referencedEvents: AiEvidenceEventItem[];
+}
+
 export type ModelLifecycleState =
   | 'AVAILABLE'
   | 'DOWNLOADING'
@@ -743,5 +794,32 @@ export function validateEvidenceReference(input: unknown): ValidationResult {
     errors.push('capturedAtUtc must be a valid ISO timestamp');
   }
   scanForbiddenWsValues(e, errors, 'evidenceReference');
+  return { ok: errors.length === 0, errors };
+}
+
+export function validateAiQuestionRequest(input: unknown): ValidationResult {
+  const errors: string[] = [];
+  if (!input || typeof input !== 'object' || Array.isArray(input)) {
+    return { ok: false, errors: ['AiQuestionRequest must be a plain object'] };
+  }
+  const r = input as Record<string, unknown>;
+  if (typeof r.question !== 'string' || r.question.trim().length === 0 || r.question.length > 1000) {
+    errors.push('question must be a non-empty string (<= 1000 chars)');
+  }
+  if (r.sessionId !== undefined && (typeof r.sessionId !== 'string' || r.sessionId.trim().length === 0)) {
+    errors.push('sessionId must be a non-empty string when provided');
+  }
+  if (r.eventIds !== undefined) {
+    if (!Array.isArray(r.eventIds) || r.eventIds.length > 50 || r.eventIds.some((x) => typeof x !== 'string' || x.trim().length === 0)) {
+      errors.push('eventIds must be an array of up to 50 non-empty strings');
+    }
+  }
+  if (r.maxEvents !== undefined && (typeof r.maxEvents !== 'number' || !Number.isInteger(r.maxEvents) || r.maxEvents < 1 || r.maxEvents > 50)) {
+    errors.push('maxEvents must be an integer between 1 and 50');
+  }
+  if (r.preferVlm !== undefined && typeof r.preferVlm !== 'boolean') {
+    errors.push('preferVlm must be a boolean');
+  }
+  scanForbiddenWsValues(r, errors, 'aiQuestionRequest');
   return { ok: errors.length === 0, errors };
 }

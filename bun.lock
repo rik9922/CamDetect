@@ -13,6 +13,7 @@
       "name": "@uvi/local-runtime",
       "version": "0.1.0",
       "dependencies": {
+        "@uvi/ai-companion": "workspace:*",
         "@uvi/contracts": "workspace:*",
         "@uvi/event-engine": "workspace:*",
         "@uvi/hands-gestures": "workspace:*",
@@ -25,6 +26,14 @@
     "apps/web": {
       "name": "@uvi/web",
       "version": "0.1.0",
+    },
+    "packages/ai-companion": {
+      "name": "@uvi/ai-companion",
+      "version": "1.0.0",
+      "dependencies": {
+        "@uvi/contracts": "workspace:*",
+        "@uvi/event-engine": "workspace:*",
+      },
     },
     "packages/camera-interfaces": {
       "name": "@uvi/camera-interfaces",
@@ -146,6 +155,8 @@
     "@typescript/typescript-win32-arm64": ["@typescript/typescript-win32-arm64@7.1.2", "", { "os": "win32", "cpu": "arm64" }, "sha512-rX04yghyJ/j+MHeTZ4tF+UEGxJd5ou3vN8/MhEP1HyiGwxDx+di6AWv7jfQppBW5L31d9eIraIgkI64SDwYiFA=="],
 
     "@typescript/typescript-win32-x64": ["@typescript/typescript-win32-x64@7.1.2", "", { "os": "win32", "cpu": "x64" }, "sha512-SNVdGaIOq1Ju3DwgbFp6ZgO3mLjR2Glav8VZkTVcfl3yrVVnU5XXKHLHzSNuuQzh/eB72A/+ekqeJ3vr8ofvgQ=="],
+
+    "@uvi/ai-companion": ["@uvi/ai-companion@workspace:packages/ai-companion"],
 
     "@uvi/camera-interfaces": ["@uvi/camera-interfaces@workspace:packages/camera-interfaces"],
 

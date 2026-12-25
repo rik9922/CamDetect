@@ -119,4 +119,19 @@ describe('@uvi/event-engine (EVT-001 / EVT-002 / EVT-003)', () => {
       engine.ingest(baseCandidate(1, 0, { evidencePayload: { imageBase64: 'AAAA' } }))
     ).toThrow(/FRM-004/);
   });
+
+  test('expireAllActive transitions all open DETECTED/OBSERVING events to EXPIRED', () => {
+    const engine = new EventLifecycleEngine();
+    const a = engine.ingest(baseCandidate(1, 0, { trackId: 'trk-a' }));
+    engine.ingest(baseCandidate(1, 0, { trackId: 'trk-b' }));
+    const b = engine.ingest(baseCandidate(2, 100, { trackId: 'trk-b' }));
+    expect(a.event.lifecycleState).toBe('DETECTED');
+    expect(b.event.lifecycleState).toBe('OBSERVING');
+
+    const expired = engine.expireAllActive('2026-12-25T12:00:00.000Z');
+    expect(expired.length).toBe(2);
+    expect(engine.getEvent(a.event.id)?.lifecycleState).toBe('EXPIRED');
+    expect(engine.getEvent(b.event.id)?.lifecycleState).toBe('EXPIRED');
+    expect(engine.getEvent(a.event.id)?.endedAtUtc).toBe('2026-12-25T12:00:00.000Z');
+  });
 });

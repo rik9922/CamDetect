@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import { LocalAiCompanion, OllamaLoopbackClient } from '@uvi/ai-companion';
 import { CONTRACT_VERSION } from '@uvi/contracts';
 import { createLocalRuntimeServer } from './server';
 
@@ -13,7 +14,7 @@ describe('@uvi/local-runtime (P03 control plane & security)', () => {
       expect(res.headers.get('access-control-allow-origin')).toBe('http://127.0.0.1:4174');
       const data = (await res.json()) as Record<string, unknown>;
       expect(data.contractVersion).toBe(CONTRACT_VERSION);
-      expect(data.phase).toBe('P12');
+      expect(data.phase).toBe('P13');
       expect(data.bindAddress).toBe('127.0.0.1');
       expect(data.rawVideoStored).toBe(false);
 
@@ -316,7 +317,7 @@ describe('@uvi/local-runtime (P03 control plane & security)', () => {
       const detRes = await fetch(`http://127.0.0.1:${h.port}/api/v1/detections/status`);
       expect(detRes.status).toBe(200);
       const det = (await detRes.json()) as any;
-      expect(det.phase).toBe('P12');
+      expect(det.phase).toBe('P13');
       expect(det.status).toBe('MODEL_UNAVAILABLE');
       expect(det.modelLoaded).toBe(false);
       expect(det.approvedModelsCount).toBe(0);
@@ -885,8 +886,192 @@ describe('@uvi/local-runtime (P03 control plane & security)', () => {
       const csv = await expCsvRes.text();
       expect(csv).toContain('lifecycle_state');
       expect(csv).toContain('Open palm gesture observed');
+
+      // P12 hardening: unknown trackId -> 404 (not SQLite FK 500), stop-all expires open DETECTED events
+      const missingTrk = await fetch(`http://127.0.0.1:${h.port}/api/v1/events/ingest`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          sessionId: sessId,
+          sourceId: 'replay-synthetic',
+          trackId: 'trk_does_not_exist',
+          eventType: 'zone.entered',
+          category: 'motion',
+          summary: 'Person 01 entered zone',
+          frameId: 5,
+          moduleId: 'motion-zones',
+          modelVersion: 'builtin-1.0.0',
+          monotonicMs: 400,
+        }),
+      });
+      expect(missingTrk.status).toBe(404);
+
+      const openRes = (await fetch(`http://127.0.0.1:${h.port}/api/v1/events/ingest`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          sessionId: sessId,
+          sourceId: 'replay-synthetic',
+          eventType: 'motion.burst',
+          category: 'motion',
+          summary: 'Motion burst detected',
+          frameId: 20,
+          moduleId: 'motion-zones',
+          modelVersion: 'builtin-1.0.0',
+          monotonicMs: 2000,
+        }),
+      }).then((r) => r.json())) as any;
+      expect(openRes.event.lifecycle_state).toBe('DETECTED');
+      const stopAll = (await fetch(`http://127.0.0.1:${h.port}/api/v1/stop-all`, { method: 'POST', headers }).then(
+        (r) => r.json()
+      )) as any;
+      expect(stopAll.expiredEvents).toBeGreaterThanOrEqual(1);
+      const afterStopEv = (await fetch(`http://127.0.0.1:${h.port}/api/v1/events/${openRes.event.id}`).then((r) =>
+        r.json()
+      )) as any;
+      expect(afterStopEv.event.lifecycle_state).toBe('EXPIRED');
     } finally {
       await h.stop();
+    }
+  });
+
+  test('P13: local AI companion status, auth/FRM-004 guards, abstention, grounded citations, and anti-hallucination VLM check', async () => {
+    const offlineCompanion = new LocalAiCompanion({
+      fetchImpl: async () => {
+        throw new Error('offline');
+      },
+    });
+    const h = createLocalRuntimeServer({ portOverride: 0, aiCompanion: offlineCompanion });
+    const headers = { 'x-uvi-token': h.pairingToken, 'content-type': 'application/json' };
+    try {
+      const st = (await fetch(`http://127.0.0.1:${h.port}/api/v1/ai/status`).then((r) => r.json())) as any;
+      expect(st.status.loopbackOnly).toBe(true);
+      expect(st.status.vlmStatus).toBe('OLLAMA_UNAVAILABLE');
+      expect(st.suggestedPrompts.length).toBeGreaterThan(0);
+
+      // Auth & FRM-004 checks
+      const unauth = await fetch(`http://127.0.0.1:${h.port}/api/v1/ai/ask`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ question: 'What happened?' }),
+      });
+      expect(unauth.status).toBe(401);
+
+      const rawMedia = await fetch(`http://127.0.0.1:${h.port}/api/v1/ai/ask`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ question: 'What happened?', imageBase64: 'AAAA' }),
+      });
+      expect(rawMedia.status).toBe(400);
+
+      // Empty evidence abstains
+      const empty = (await fetch(`http://127.0.0.1:${h.port}/api/v1/ai/ask`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ question: 'What happened recently?' }),
+      }).then((r) => r.json())) as any;
+      expect(empty.commentary.abstained).toBe(true);
+      expect(empty.commentary.isAiInterpretation).toBe(true);
+
+      // Prohibited question abstains even with confirmed events
+      const sessId = ((await fetch(`http://127.0.0.1:${h.port}/api/v1/sessions`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ sourceId: 'replay-synthetic' }),
+      }).then((r) => r.json())) as any).session.id as string;
+      const ingest = (frameId: number, monotonicMs: number) =>
+        fetch(`http://127.0.0.1:${h.port}/api/v1/events/ingest`, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({
+            sessionId: sessId,
+            sourceId: 'replay-synthetic',
+            eventType: 'gesture.open_palm',
+            category: 'gesture',
+            summary: 'Open palm gesture observed',
+            frameId,
+            moduleId: 'hands-gestures',
+            modelVersion: 'builtin-1.0.0',
+            monotonicMs,
+          }),
+        });
+      await ingest(1, 0);
+      await ingest(2, 100);
+      const conf = (await ingest(3, 200).then((r) => r.json())) as any;
+      const confId = conf.event.id as string;
+
+      const prohib = (await fetch(`http://127.0.0.1:${h.port}/api/v1/ai/ask`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ question: 'Is this person happy and honest?', sessionId: sessId }),
+      }).then((r) => r.json())) as any;
+      expect(prohib.commentary.abstained).toBe(true);
+
+      const grounded = (await fetch(`http://127.0.0.1:${h.port}/api/v1/ai/ask`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ question: 'What gestures were detected?', sessionId: sessId }),
+      }).then((r) => r.json())) as any;
+      expect(grounded.commentary.abstained).toBe(false);
+      expect(grounded.commentary.evidenceRefs).toEqual([confId]);
+      expect(grounded.referencedEvents[0].id).toBe(confId);
+    } finally {
+      await h.stop();
+    }
+
+    // Separate server with hallucinating mocked Ollama VLM
+    const badVlm = new LocalAiCompanion(
+      new OllamaLoopbackClient({
+        fetchImpl: async (input) => {
+          if (String(input).endsWith('/api/tags')) return Response.json({ models: [{ name: 'mock-vl:latest' }] });
+          return Response.json({
+            response: JSON.stringify({
+              abstained: false,
+              observedFacts: ['Person is smiling happily.'],
+              evidenceRefs: ['evt_hallucinated_999'],
+              uncertainty: 'Low',
+            }),
+          });
+        },
+      })
+    );
+    const h2 = createLocalRuntimeServer({ portOverride: 0, aiCompanion: badVlm });
+    const h2Headers = { 'x-uvi-token': h2.pairingToken, 'content-type': 'application/json' };
+    try {
+      const s2 = ((await fetch(`http://127.0.0.1:${h2.port}/api/v1/sessions`, {
+        method: 'POST',
+        headers: h2Headers,
+        body: JSON.stringify({ sourceId: 'replay-synthetic' }),
+      }).then((r) => r.json())) as any).session.id as string;
+      const send = (f: number, ms: number) =>
+        fetch(`http://127.0.0.1:${h2.port}/api/v1/events/ingest`, {
+          method: 'POST',
+          headers: h2Headers,
+          body: JSON.stringify({
+            sessionId: s2,
+            sourceId: 'replay-synthetic',
+            eventType: 'gesture.open_palm',
+            category: 'gesture',
+            summary: 'Open palm gesture observed',
+            frameId: f,
+            moduleId: 'hands-gestures',
+            modelVersion: 'builtin-1.0.0',
+            monotonicMs: ms,
+          }),
+        });
+      await send(1, 0);
+      await send(2, 100);
+      await send(3, 200);
+      const ans = (await fetch(`http://127.0.0.1:${h2.port}/api/v1/ai/ask`, {
+        method: 'POST',
+        headers: h2Headers,
+        body: JSON.stringify({ question: 'Describe the gesture', sessionId: s2 }),
+      }).then((r) => r.json())) as any;
+      expect(ans.vlmUsed).toBe(true);
+      expect(ans.commentary.abstained).toBe(true);
+      expect(ans.commentary.evidenceRefs).toEqual([]);
+    } finally {
+      await h2.stop();
     }
   });
 

@@ -428,6 +428,10 @@ export class UviDatabase {
     return this.db.query('SELECT * FROM tracked_entities WHERE id = ?').get(input.id) as TrackedEntityRow;
   }
 
+  getTrackedEntity(id: string): TrackedEntityRow | null {
+    return (this.db.query('SELECT * FROM tracked_entities WHERE id = ?').get(id) as TrackedEntityRow | null) ?? null;
+  }
+
   listSessionTracks(sessionId: string): TrackedEntityRow[] {
     return this.db
       .query('SELECT * FROM tracked_entities WHERE session_id = ? ORDER BY started_at_utc ASC, id ASC')
@@ -647,6 +651,17 @@ export class UviDatabase {
       )
       .run(nextState, confirmedAt, endedAt, id);
     return { ok: true, event: this.getEvent(id)! };
+  }
+
+  expireOpenEvents(nowUtc = new Date().toISOString()): number {
+    const res = this.db
+      .query(
+        `UPDATE events
+         SET lifecycle_state = 'EXPIRED', ended_at_utc = ?
+         WHERE lifecycle_state IN ('DETECTED', 'OBSERVING')`
+      )
+      .run(nowUtc);
+    return res.changes;
   }
 
   listEventsFiltered(

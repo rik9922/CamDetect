@@ -323,6 +323,24 @@ export class EventLifecycleEngine {
     return expired;
   }
 
+  expireAllActive(nowUtc = new Date().toISOString()): ConfirmedEvent[] {
+    const expired: ConfirmedEvent[] = [];
+    for (const [key, eventId] of [...this.activeKeyToEventId.entries()]) {
+      const rec = this.eventsById.get(eventId);
+      if (!rec) {
+        this.activeKeyToEventId.delete(key);
+        continue;
+      }
+      if (rec.event.lifecycleState === 'DETECTED' || rec.event.lifecycleState === 'OBSERVING') {
+        rec.event.lifecycleState = 'EXPIRED';
+        rec.event.endedAtUtc = nowUtc;
+        this.activeKeyToEventId.delete(key);
+        expired.push(cloneEvent(rec.event));
+      }
+    }
+    return expired;
+  }
+
   getEvent(eventId: string): ConfirmedEvent | null {
     const rec = this.eventsById.get(eventId);
     return rec ? cloneEvent(rec.event) : null;

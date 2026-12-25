@@ -154,6 +154,21 @@ describe('UviDatabase (SQLite 3 WAL persistence)', () => {
       expect(filtered.length).toBe(1);
       expect(filtered[0]?.id).toBe(e1.id);
       expect(filtered[0]?.evidence_count).toBe(2);
+
+      // P12 hardening: getTrackedEntity & expireOpenEvents
+      db.upsertTrackedEntity({
+        id: 'trk-p12',
+        sessionId: s.id,
+        tempLabel: 'Person 01',
+        entityClass: 'person',
+        firstFrameId: 1,
+        lastFrameId: 5,
+      });
+      expect(db.getTrackedEntity('trk-p12')?.session_id).toBe(s.id);
+      expect(db.getTrackedEntity('trk-missing')).toBeNull();
+      expect(db.expireOpenEvents('2026-12-25T12:00:00.000Z')).toBe(1); // e2 was DETECTED
+      expect(db.getEvent(e2.id)?.lifecycle_state).toBe('EXPIRED');
+      expect(db.getEvent(e1.id)?.lifecycle_state).toBe('CONFIRMED'); // confirmed untouched
     } finally {
       db.close();
     }

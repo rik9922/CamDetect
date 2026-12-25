@@ -6,6 +6,8 @@
   const DETECTIONS_STATUS_URL = 'http://127.0.0.1:4310/api/v1/detections/status';
   const ZONES_URL = 'http://127.0.0.1:4310/api/v1/zones';
   const EVENTS_URL = 'http://127.0.0.1:4310/api/v1/events';
+  const AI_STATUS_URL = 'http://127.0.0.1:4310/api/v1/ai/status';
+  const AI_ASK_URL = 'http://127.0.0.1:4310/api/v1/ai/ask';
   const SVG_NS = 'http://www.w3.org/2000/svg';
   const PROHIBITED_LABELS = new Set([
     'identity', 'face_id', 'person_name', 'emotion', 'mood', 'smiling', 'happy',
@@ -87,6 +89,11 @@
     eventSearchInput: document.getElementById('eventSearchInput'),
     eventsList: document.getElementById('eventsList'),
     eventDetailPanel: document.getElementById('eventDetailPanel'),
+    aiStatusPill: document.getElementById('aiStatusPill'),
+    aiQuestionInput: document.getElementById('aiQuestionInput'),
+    aiTokenInput: document.getElementById('aiTokenInput'),
+    aiAskBtn: document.getElementById('aiAskBtn'),
+    aiResponseBox: document.getElementById('aiResponseBox'),
   };
 
   const ctx = els.canvas.getContext('2d', { willReadFrequently: false });
@@ -1004,6 +1011,92 @@
     }
   }
 
+  async function askAiCompanion(questionText) {
+    if (!els.aiResponseBox) return;
+    const question = String(questionText ?? (els.aiQuestionInput ? els.aiQuestionInput.value : '')).trim();
+    if (!question) {
+      els.aiResponseBox.textContent = 'Enter a question about confirmed events or visible tracks.';
+      return;
+    }
+    const token = els.aiTokenInput ? els.aiTokenInput.value.trim() : '';
+    if (!token) {
+      els.aiResponseBox.textContent = 'Enter your local runtime pairing token (x-uvi-token) above. It stays in memory only and is never stored.';
+      return;
+    }
+    els.aiResponseBox.textContent = 'Querying local AI Companion…';
+    try {
+      const res = await fetch(AI_ASK_URL, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'x-uvi-token': token,
+        },
+        body: JSON.stringify({ question }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        els.aiResponseBox.textContent = data && data.error ? `Error: ${data.error}` : `Request failed (HTTP ${res.status}).`;
+        return;
+      }
+      const c = data.commentary || {};
+      els.aiResponseBox.textContent = '';
+
+      const badge = document.createElement('span');
+      badge.className = 'ai-badge';
+      badge.textContent = data.vlmUsed
+        ? `AI Interpretation · Local VLM (${c.modelId || 'local'})`
+        : 'AI Interpretation · Evidence Only';
+      els.aiResponseBox.appendChild(badge);
+
+      const factsTitle = document.createElement('div');
+      factsTitle.className = 'ai-section-title';
+      factsTitle.textContent = c.abstained ? 'Abstained' : 'Observed facts';
+      els.aiResponseBox.appendChild(factsTitle);
+
+      if (Array.isArray(c.observedFacts) && c.observedFacts.length > 0) {
+        for (const fact of c.observedFacts) {
+          const line = document.createElement('div');
+          line.textContent = `• ${fact}`;
+          els.aiResponseBox.appendChild(line);
+        }
+      } else {
+        const none = document.createElement('div');
+        none.textContent = 'No grounded facts returned for this query.';
+        els.aiResponseBox.appendChild(none);
+      }
+
+      if (Array.isArray(c.evidenceRefs) && c.evidenceRefs.length > 0) {
+        const refsTitle = document.createElement('div');
+        refsTitle.className = 'ai-section-title';
+        refsTitle.textContent = 'Evidence references';
+        els.aiResponseBox.appendChild(refsTitle);
+        const refsWrap = document.createElement('div');
+        refsWrap.className = 'ai-refs';
+        for (const refId of c.evidenceRefs) {
+          const chip = document.createElement('button');
+          chip.type = 'button';
+          chip.className = 'ai-ref-chip';
+          chip.textContent = refId;
+          if (String(refId).startsWith('evt_')) {
+            chip.addEventListener('click', () => void selectEventDetail(refId));
+          }
+          refsWrap.appendChild(chip);
+        }
+        els.aiResponseBox.appendChild(refsWrap);
+      }
+
+      const uncTitle = document.createElement('div');
+      uncTitle.className = 'ai-section-title';
+      uncTitle.textContent = 'Uncertainty & limits';
+      els.aiResponseBox.appendChild(uncTitle);
+      const uncBody = document.createElement('div');
+      uncBody.textContent = c.uncertainty || 'Identity, emotion, and intent cannot be inferred.';
+      els.aiResponseBox.appendChild(uncBody);
+    } catch {
+      els.aiResponseBox.textContent = 'Local runtime unreachable at http://127.0.0.1:4310.';
+    }
+  }
+
   async function pollRuntimeHealth() {
     try {
       const res = await fetch(RUNTIME_HEALTH_URL, { cache: 'no-store' });
@@ -1056,6 +1149,28 @@
     }
 
     await refreshEvents();
+
+    if (els.aiStatusPill) {
+      try {
+        const aiRes = await fetch(AI_STATUS_URL, { cache: 'no-store' });
+        if (!aiRes.ok) throw new Error(`HTTP ${aiRes.status}`);
+        const aiData = await aiRes.json();
+        const st = aiData && aiData.status ? aiData.status : {};
+        if (st.vlmStatus === 'READY') {
+          els.aiStatusPill.className = 'pill pill-privacy';
+          els.aiStatusPill.textContent = 'VLM Ready (Local)';
+        } else if (st.vlmStatus === 'NO_LOCAL_MODEL') {
+          els.aiStatusPill.className = 'pill pill-warning';
+          els.aiStatusPill.textContent = 'No Local Model · Evidence Only';
+        } else {
+          els.aiStatusPill.className = 'pill pill-warning';
+          els.aiStatusPill.textContent = 'VLM Offline · Evidence Only';
+        }
+      } catch {
+        els.aiStatusPill.className = 'pill pill-offline';
+        els.aiStatusPill.textContent = 'Runtime Offline';
+      }
+    }
   }
 
   // Bind UI controls
@@ -1118,6 +1233,17 @@
   els.eventStateFilter?.addEventListener('change', () => void refreshEvents());
   els.eventCategoryFilter?.addEventListener('change', () => void refreshEvents());
   els.eventSearchInput?.addEventListener('input', () => void refreshEvents());
+  els.aiAskBtn?.addEventListener('click', () => void askAiCompanion());
+  els.aiQuestionInput?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') void askAiCompanion();
+  });
+  document.querySelectorAll('.ai-prompt-chip').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const p = btn.getAttribute('data-prompt') || '';
+      if (els.aiQuestionInput) els.aiQuestionInput.value = p;
+      void askAiCompanion(p);
+    });
+  });
 
   // Safe lifecycle teardown on tab hide / unload
   document.addEventListener('visibilitychange', () => {

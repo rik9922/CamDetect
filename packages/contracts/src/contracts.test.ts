@@ -13,6 +13,7 @@ import {
   validateWsEnvelope,
   validateZonePolygon,
   validateEvidenceReference,
+  validateAiQuestionRequest,
 } from './index';
 
 describe('@uvi/contracts v1.0.0', () => {
@@ -243,5 +244,15 @@ describe('@uvi/contracts v1.0.0', () => {
     expect(validateEvidenceReference({ ...okRef, modelVersion: '' }).ok).toBe(false);
     expect(validateEvidenceReference({ ...okRef, frameIdStart: 0 }).ok).toBe(false);
     expect(validateEvidenceReference({ ...okRef, imageBase64: 'AAAA' }).ok).toBe(false);
+  });
+
+  test('validates AiQuestionRequest bounds and rejects raw media (AI-001/FRM-004)', () => {
+    expect(validateAiQuestionRequest({ question: 'What changed recently?', maxEvents: 10, preferVlm: true }).ok).toBe(true);
+    expect(validateAiQuestionRequest({ question: '' }).ok).toBe(false);
+    expect(validateAiQuestionRequest({ question: 'x'.repeat(1001) }).ok).toBe(false);
+    expect(validateAiQuestionRequest({ question: 'Count people', maxEvents: 0 }).ok).toBe(false);
+    expect(validateAiQuestionRequest({ question: 'Count people', maxEvents: 51 }).ok).toBe(false);
+    expect(validateAiQuestionRequest({ question: 'Count people', eventIds: [''] }).ok).toBe(false);
+    expect(validateAiQuestionRequest({ question: 'Count people', imageBase64: 'AAAA' }).ok).toBe(false);
   });
 });

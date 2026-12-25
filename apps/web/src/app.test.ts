@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { createWebShellServer } from './server';
 
-describe('@uvi/web (P12 Camera Studio with Events & Timeline panel)', () => {
+describe('@uvi/web (P13 Camera Studio with Events & Timeline + AI Companion)', () => {
   test('serves allowlisted HTML, CSS, JS, and synthetic MP4 replay fixture with traversal protection', async () => {
     const srv = createWebShellServer(0);
     try {
@@ -46,6 +46,13 @@ describe('@uvi/web (P12 Camera Studio with Events & Timeline panel)', () => {
       expect(html).toContain('id="eventsList"');
       expect(html).toContain('id="eventDetailPanel"');
       expect(html).toContain('No confirmed events yet');
+      expect(html).toContain('id="aiCompanionPanel"');
+      expect(html).toContain('id="aiStatusPill"');
+      expect(html).toContain('id="aiQuestionInput"');
+      expect(html).toContain('id="aiTokenInput"');
+      expect(html).toContain('id="aiAskBtn"');
+      expect(html).toContain('id="aiResponseBox"');
+      expect(html).toContain('AI interpretation only');
 
       // Never fake LIVE on initial load or include prohibited copy
       expect(html).not.toMatch(/>\s*LIVE\s*</);
@@ -74,6 +81,11 @@ describe('@uvi/web (P12 Camera Studio with Events & Timeline panel)', () => {
       expect(js).toContain('renderProximities');
       expect(js).toContain('refreshEvents');
       expect(js).toContain('selectEventDetail');
+      expect(js).toContain('AI_STATUS_URL');
+      expect(js).toContain('AI_ASK_URL');
+      expect(js).toContain('askAiCompanion');
+      expect(js).toContain('Observed facts');
+      expect(js).toContain('Uncertainty');
       expect(js).toContain('2D only');
       expect(js).toContain('non-medical');
       expect(js).toContain('data-layer="detection"');

@@ -1,11 +1,14 @@
+import { LocalAiCompanion, SUGGESTED_AI_PROMPTS } from '@uvi/ai-companion';
 import {
   CONTRACT_VERSION,
   isValidEventTransition,
+  validateAiQuestionRequest,
   validateHandLandmarks,
   validatePoseKeypoints,
   validateTemporaryTrack,
   validateWsEnvelope,
   validateZonePolygon,
+  type AiEvidenceContext,
   type CameraAdapterType,
   type CameraSessionState,
   type EventLifecycleState,
@@ -90,6 +93,7 @@ export interface LocalRuntimeServerOptions {
   pairingToken?: string;
   rateLimitMax?: number;
   workerSupervisor?: VisionWorkerSupervisor;
+  aiCompanion?: LocalAiCompanion;
 }
 
 export interface LocalRuntimeHandle {
@@ -122,6 +126,7 @@ export function createLocalRuntimeServer(opts: LocalRuntimeServerOptions = {}): 
   const worker = opts.workerSupervisor ?? null;
   const limiter = new RateLimiter(opts.rateLimitMax ?? 120, 60_000);
   const eventEngine = new EventLifecycleEngine();
+  const aiCompanion = opts.aiCompanion ?? new LocalAiCompanion();
   const wsClients = new Set<{ send(data: string): void }>();
   const telemetry: LiveTelemetryState = {
     queueDepth: 0,
@@ -163,7 +168,7 @@ export function createLocalRuntimeServer(opts: LocalRuntimeServerOptions = {}): 
     p95LatencyMs: number | null;
   } => ({
     contractVersion: CONTRACT_VERSION,
-    phase: 'P12',
+    phase: 'P13',
     activeProfile: db.getActiveProfile()?.id ?? 'balanced',
     overloaded: telemetry.overloaded,
     overloadReason: telemetry.overloadReason,
@@ -265,7 +270,7 @@ export function createLocalRuntimeServer(opts: LocalRuntimeServerOptions = {}): 
         return Response.json(
           {
             contractVersion: CONTRACT_VERSION,
-            phase: 'P12',
+            phase: 'P13',
             platform: process.platform,
             arch: process.arch,
             bunVersion: Bun.version,
@@ -404,10 +409,12 @@ export function createLocalRuntimeServer(opts: LocalRuntimeServerOptions = {}): 
         const deny = requireAuth();
         if (deny) return deny;
         const stopped = db.stopAllSessions('USER_STOP_ALL');
+        eventEngine.expireAllActive();
+        const expiredEvents = db.expireOpenEvents();
         resetTelemetry();
-        db.recordAudit(correlationId, 'session.stop_all', { stoppedCount: stopped });
-        broadcast('session.stopped', correlationId, { stoppedCount: stopped });
-        return Response.json({ stoppedCount: stopped, telemetry: buildHealth() }, { headers: corsHeaders });
+        db.recordAudit(correlationId, 'session.stop_all', { stoppedCount: stopped, expiredEvents });
+        broadcast('session.stopped', correlationId, { stoppedCount: stopped, expiredEvents });
+        return Response.json({ stoppedCount: stopped, expiredEvents, telemetry: buildHealth() }, { headers: corsHeaders });
       }
 
       if (req.method === 'GET' && url.pathname === '/api/v1/profiles') {
@@ -627,7 +634,7 @@ export function createLocalRuntimeServer(opts: LocalRuntimeServerOptions = {}): 
         return Response.json(
           {
             contractVersion: CONTRACT_VERSION,
-            phase: 'P12',
+            phase: 'P13',
             status: approvedReady > 0 ? 'READY' : 'MODEL_UNAVAILABLE',
             modelLoaded: approvedReady > 0,
             approvedModelsCount: approvedReady,
@@ -1032,6 +1039,18 @@ export function createLocalRuntimeServer(opts: LocalRuntimeServerOptions = {}): 
           return Response.json({ error: `Zone "${zoneId}" not found.` }, { status: 404, headers: corsHeaders });
         }
         const trackId = typeof d.trackId === 'string' && d.trackId.trim() ? d.trackId.trim() : null;
+        if (trackId) {
+          const trk = db.getTrackedEntity(trackId);
+          if (!trk) {
+            return Response.json({ error: `Track "${trackId}" not found.` }, { status: 404, headers: corsHeaders });
+          }
+          if (trk.session_id !== sessionId) {
+            return Response.json(
+              { error: `Track "${trackId}" does not belong to session "${sessionId}".` },
+              { status: 400, headers: corsHeaders }
+            );
+          }
+        }
         const confidence = typeof d.confidence === 'number' && Number.isFinite(d.confidence) ? d.confidence : null;
         const observedAtUtc =
           typeof d.observedAtUtc === 'string' && !Number.isNaN(Date.parse(d.observedAtUtc))
@@ -1214,6 +1233,74 @@ export function createLocalRuntimeServer(opts: LocalRuntimeServerOptions = {}): 
         return Response.json({ events, total: events.length }, { headers: corsHeaders });
       }
 
+      if (req.method === 'GET' && url.pathname === '/api/v1/ai/status') {
+        const status = await aiCompanion.getStatus();
+        return Response.json({ status, suggestedPrompts: SUGGESTED_AI_PROMPTS }, { headers: corsHeaders });
+      }
+
+      if (req.method === 'POST' && url.pathname === '/api/v1/ai/ask') {
+        const deny = requireAuth();
+        if (deny) return deny;
+        const body = await readJsonBodyBounded(req);
+        if (!body.ok) return Response.json({ error: body.error }, { status: body.status, headers: corsHeaders });
+        const check = validateAiQuestionRequest(body.data);
+        if (!check.ok) {
+          return Response.json({ error: check.errors.join('; ') }, { status: 400, headers: corsHeaders });
+        }
+        const d = body.data as Record<string, unknown>;
+        const question = String(d.question).trim();
+        const sessionId = typeof d.sessionId === 'string' ? d.sessionId.trim() : undefined;
+        const maxEvents = typeof d.maxEvents === 'number' ? d.maxEvents : 15;
+        const preferVlm = typeof d.preferVlm === 'boolean' ? d.preferVlm : true;
+        const eventIds = Array.isArray(d.eventIds) ? (d.eventIds as string[]).map((x) => x.trim()) : undefined;
+
+        let confirmedRows = eventIds
+          ? eventIds
+              .map((id) => db.getEvent(id))
+              .filter((ev): ev is NonNullable<typeof ev> => ev !== null && ev.lifecycle_state === 'CONFIRMED')
+          : db
+              .listEventsFiltered({ sessionId, state: 'CONFIRMED', limit: maxEvents })
+              .map((r) => db.getEvent(r.id)!)
+              .filter((ev) => ev !== null);
+
+        const context: AiEvidenceContext = {
+          sessionId,
+          confirmedEvents: confirmedRows.map((ev) => {
+            const lastRef = ev.evidence[ev.evidence.length - 1];
+            return {
+              id: ev.id,
+              eventType: ev.event_type,
+              category: ev.category,
+              summary: ev.summary,
+              startedAtUtc: ev.started_at_utc,
+              confirmedAtUtc: ev.confirmed_at_utc,
+              frameRange: lastRef ? `${lastRef.frame_id_start}..${lastRef.frame_id_end}` : undefined,
+            };
+          }),
+          activeTracks: sessionId
+            ? db
+                .listSessionTracks(sessionId)
+                .filter((t) => t.ended_at_utc === null)
+                .map((t) => ({
+                  trackId: t.id,
+                  tempLabel: t.temp_label,
+                  entityClass: t.entity_class,
+                  lastFrameId: t.last_frame_id,
+                }))
+            : [],
+        };
+
+        const answer = await aiCompanion.ask(question, context, { preferVlm });
+        db.recordAudit(correlationId, 'ai.asked', {
+          questionLength: question.length,
+          abstained: answer.commentary.abstained,
+          vlmUsed: answer.vlmUsed,
+          evidenceRefCount: answer.commentary.evidenceRefs.length,
+        });
+        broadcast('ai.commentary', correlationId, answer);
+        return Response.json(answer, { headers: corsHeaders });
+      }
+
       if (req.method === 'GET' && url.pathname === '/api/v1/privacy') {
         return Response.json({ policy: db.getPrivacyPolicy() }, { headers: corsHeaders });
       }
@@ -1318,7 +1405,7 @@ export function createLocalRuntimeServer(opts: LocalRuntimeServerOptions = {}): 
     },
   });
 
-  logger.info('Local runtime listening', { host: cfg.host, port: server.port, phase: 'P12' });
+  logger.info('Local runtime listening', { host: cfg.host, port: server.port, phase: 'P13' });
 
   return {
     server,
