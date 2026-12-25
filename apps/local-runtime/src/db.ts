@@ -5,8 +5,10 @@ import { redactValue } from '@uvi/utilities';
 import {
   CONTRACT_VERSION,
   isValidEventTransition,
+  type AutomationExecutionStatus,
   type CameraSessionState,
   type EventLifecycleState,
+  type LocalAutomationActionType,
   type ZonePolygon,
 } from '@uvi/contracts';
 
@@ -143,6 +145,27 @@ export interface EventRelationshipRow {
 export interface EventWithEvidence extends EventRow {
   evidence: EventEvidenceRow[];
   relationships: EventRelationshipRow[];
+}
+
+export interface AutomationRuleRow {
+  id: string;
+  name: string;
+  trigger_event_type: string;
+  conditions_json: string;
+  action_type: LocalAutomationActionType;
+  action_config_json: string;
+  cooldown_ms: number;
+  is_enabled: number;
+  updated_at_utc: string;
+}
+
+export interface AutomationExecutionRow {
+  id: string;
+  rule_id: string;
+  event_id: string | null;
+  status: AutomationExecutionStatus;
+  detail: string | null;
+  executed_at_utc: string;
 }
 
 export class UviDatabase {
@@ -585,7 +608,9 @@ export class UviDatabase {
 
   listEventEvidence(eventId: string): EventEvidenceRow[] {
     return this.db
-      .query('SELECT * FROM event_evidence WHERE event_id = ? ORDER BY created_at_utc ASC, id ASC')
+      .query(
+        'SELECT * FROM event_evidence WHERE event_id = ? ORDER BY frame_id_end ASC, frame_id_start ASC, created_at_utc ASC, id ASC'
+      )
       .all(eventId) as EventEvidenceRow[];
   }
 
@@ -714,6 +739,104 @@ export class UviDatabase {
 
   listEvents(limit = 50): Array<EventRow & { evidence_count: number }> {
     return this.listEventsFiltered({ limit });
+  }
+
+  listAutomationRules(): AutomationRuleRow[] {
+    return this.db
+      .query('SELECT * FROM automation_rules ORDER BY updated_at_utc DESC, id ASC')
+      .all() as AutomationRuleRow[];
+  }
+
+  getAutomationRule(id: string): AutomationRuleRow | null {
+    return (this.db.query('SELECT * FROM automation_rules WHERE id = ?').get(id) as AutomationRuleRow | null) ?? null;
+  }
+
+  upsertAutomationRule(input: {
+    id?: string;
+    name: string;
+    triggerEventType: string;
+    conditions: unknown[];
+    actionType: LocalAutomationActionType;
+    actionConfig?: Record<string, unknown>;
+    cooldownMs: number;
+    enabled?: boolean;
+  }): AutomationRuleRow {
+    const id = input.id ?? `rule_${crypto.randomUUID()}`;
+    const now = new Date().toISOString();
+    const isEnabled = input.enabled === true ? 1 : 0;
+    this.db
+      .query(
+        `INSERT INTO automation_rules
+         (id, name, trigger_event_type, conditions_json, action_type, action_config_json, cooldown_ms, is_enabled, updated_at_utc)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(id) DO UPDATE SET
+           name = excluded.name,
+           trigger_event_type = excluded.trigger_event_type,
+           conditions_json = excluded.conditions_json,
+           action_type = excluded.action_type,
+           action_config_json = excluded.action_config_json,
+           cooldown_ms = excluded.cooldown_ms,
+           is_enabled = excluded.is_enabled,
+           updated_at_utc = excluded.updated_at_utc`
+      )
+      .run(
+        id,
+        input.name,
+        input.triggerEventType,
+        JSON.stringify(input.conditions),
+        input.actionType,
+        JSON.stringify(redactValue(input.actionConfig ?? {})),
+        input.cooldownMs,
+        isEnabled,
+        now
+      );
+    return this.getAutomationRule(id)!;
+  }
+
+  setAutomationRuleEnabled(id: string, enabled: boolean): AutomationRuleRow | null {
+    const existing = this.getAutomationRule(id);
+    if (!existing) return null;
+    const now = new Date().toISOString();
+    this.db
+      .query('UPDATE automation_rules SET is_enabled = ?, updated_at_utc = ? WHERE id = ?')
+      .run(enabled ? 1 : 0, now, id);
+    return this.getAutomationRule(id);
+  }
+
+  deleteAutomationRule(id: string): boolean {
+    return this.db.query('DELETE FROM automation_rules WHERE id = ?').run(id).changes > 0;
+  }
+
+  // Append-only execution audit history (AUT-002)
+  recordAutomationExecution(input: {
+    id?: string;
+    ruleId: string;
+    eventId?: string | null;
+    status: AutomationExecutionStatus;
+    detail?: string | null;
+    executedAtUtc?: string;
+  }): AutomationExecutionRow {
+    const id = input.id ?? `aex_${crypto.randomUUID()}`;
+    const executedAt = input.executedAtUtc ?? new Date().toISOString();
+    this.db
+      .query(
+        `INSERT INTO automation_executions (id, rule_id, event_id, status, detail, executed_at_utc)
+         VALUES (?, ?, ?, ?, ?, ?)`
+      )
+      .run(id, input.ruleId, input.eventId ?? null, input.status, input.detail ?? null, executedAt);
+    return this.db.query('SELECT * FROM automation_executions WHERE id = ?').get(id) as AutomationExecutionRow;
+  }
+
+  listAutomationExecutions(filter: { ruleId?: string; limit?: number } = {}): AutomationExecutionRow[] {
+    const limit = Math.max(1, Math.min(filter.limit ?? 50, 500));
+    if (filter.ruleId) {
+      return this.db
+        .query('SELECT * FROM automation_executions WHERE rule_id = ? ORDER BY executed_at_utc DESC, id DESC LIMIT ?')
+        .all(filter.ruleId, limit) as AutomationExecutionRow[];
+    }
+    return this.db
+      .query('SELECT * FROM automation_executions ORDER BY executed_at_utc DESC, id DESC LIMIT ?')
+      .all(limit) as AutomationExecutionRow[];
   }
 
   listModules(): IntelligenceModuleRow[] {

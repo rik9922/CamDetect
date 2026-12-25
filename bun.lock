@@ -14,6 +14,7 @@
       "version": "0.1.0",
       "dependencies": {
         "@uvi/ai-companion": "workspace:*",
+        "@uvi/automations-experiences": "workspace:*",
         "@uvi/contracts": "workspace:*",
         "@uvi/event-engine": "workspace:*",
         "@uvi/hands-gestures": "workspace:*",
@@ -29,6 +30,14 @@
     },
     "packages/ai-companion": {
       "name": "@uvi/ai-companion",
+      "version": "1.0.0",
+      "dependencies": {
+        "@uvi/contracts": "workspace:*",
+        "@uvi/event-engine": "workspace:*",
+      },
+    },
+    "packages/automations-experiences": {
+      "name": "@uvi/automations-experiences",
       "version": "1.0.0",
       "dependencies": {
         "@uvi/contracts": "workspace:*",
@@ -157,6 +166,8 @@
     "@typescript/typescript-win32-x64": ["@typescript/typescript-win32-x64@7.1.2", "", { "os": "win32", "cpu": "x64" }, "sha512-SNVdGaIOq1Ju3DwgbFp6ZgO3mLjR2Glav8VZkTVcfl3yrVVnU5XXKHLHzSNuuQzh/eB72A/+ekqeJ3vr8ofvgQ=="],
 
     "@uvi/ai-companion": ["@uvi/ai-companion@workspace:packages/ai-companion"],
+
+    "@uvi/automations-experiences": ["@uvi/automations-experiences@workspace:packages/automations-experiences"],
 
     "@uvi/camera-interfaces": ["@uvi/camera-interfaces@workspace:packages/camera-interfaces"],
 

@@ -111,3 +111,11 @@ All notable changes to Universal Visual Intelligence (UVI) are documented here.
 - Created `@uvi/ai-companion` with strict loopback `OllamaLoopbackClient`, `isProhibitedQuestion()`, anti-hallucination `enforceGroundingGuard()`, deterministic `answerFromEvidenceOnly()`, and `LocalAiCompanion`.
 - Added `GET /api/v1/ai/status` and auth-protected `POST /api/v1/ai/ask` (grounded strictly in `CONFIRMED` events + active non-expired tracks, audited & WS-broadcast), updated `health.py` to `P13`, and added live Studio **AI Companion** panel (`#aiCompanionPanel`).
 - Verified end-to-end via `/opt/homebrew/bin/bun install --frozen-lockfile --dry-run && /opt/homebrew/bin/bun run verify` (`119/119` tests green) plus stock Python `3.12` stdlib check (`22 ok, 1 skipped`).
+
+### Added — P14 (P12 Ordering Fix, P13 Hardening, Opt-In Experiences & Safe Local Automations)
+- Fixed deterministic frame ordering in `UviDatabase.listEventEvidence()` (`frame_id_end ASC, frame_id_start ASC, created_at_utc ASC, id ASC`).
+- Hardened `POST /api/v1/ai/ask` to deduplicate `eventIds` and scope them to `sessionId` when supplied.
+- Extended `@uvi/contracts` with P14 DTOs and `validateAutomationRuleCreate()`.
+- Created `@uvi/automations-experiences` (`SafeAutomationEngine` with safe local actions allowlist, dry-run preview, cooldown, burst/recursion circuit breakers; `ExperienceManager` with opt-in catalog and instant `stop`/`stopAll`).
+- Added `automation_rules` & append-only `automation_executions` SQLite methods, `/api/v1/experiences/*`, `/api/v1/automations/*`, `stop-all` integration, `phase: 'P14'`, and live Studio **Experiences** & **Automations** panels.
+- Verified end-to-end via `/opt/homebrew/bin/bun install --frozen-lockfile --dry-run && /opt/homebrew/bin/bun run verify` (`125/125` tests green) plus stock Python `3.12` stdlib check (`22 ok, 1 skipped`).

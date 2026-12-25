@@ -3,6 +3,7 @@ import {
   CONTRACT_VERSION,
   isValidEventTransition,
   validateAutomationRule,
+  validateAutomationRuleCreate,
   validateFrameMetadata,
   validateGroundedCommentary,
   validateHandLandmarks,
@@ -254,5 +255,21 @@ describe('@uvi/contracts v1.0.0', () => {
     expect(validateAiQuestionRequest({ question: 'Count people', maxEvents: 51 }).ok).toBe(false);
     expect(validateAiQuestionRequest({ question: 'Count people', eventIds: [''] }).ok).toBe(false);
     expect(validateAiQuestionRequest({ question: 'Count people', imageBase64: 'AAAA' }).ok).toBe(false);
+  });
+
+  test('validates AutomationRuleCreate strictly (AUT-001/AUT-002/FRM-004)', () => {
+    const ok = {
+      name: 'Highlight open palm',
+      triggerEventType: 'gesture.open_palm',
+      conditions: [{ field: 'category', op: 'eq', value: 'gesture' }],
+      actionType: 'VISUAL_HIGHLIGHT',
+      cooldownMs: 1000,
+    };
+    expect(validateAutomationRuleCreate(ok).ok).toBe(true);
+    expect(validateAutomationRuleCreate({ ...ok, actionType: 'SHELL_EXEC' }).ok).toBe(false);
+    expect(validateAutomationRuleCreate({ ...ok, actionType: 'HTTP_WEBHOOK' }).ok).toBe(false);
+    expect(validateAutomationRuleCreate({ ...ok, cooldownMs: 100 }).ok).toBe(false);
+    expect(validateAutomationRuleCreate({ ...ok, conditions: [{ field: 'category', op: 'regex', value: '.*' }] }).ok).toBe(false);
+    expect(validateAutomationRuleCreate({ ...ok, imageBase64: 'AAAA' }).ok).toBe(false);
   });
 });

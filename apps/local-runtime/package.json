@@ -5,6 +5,7 @@
   "type": "module",
   "dependencies": {
     "@uvi/ai-companion": "workspace:*",
+    "@uvi/automations-experiences": "workspace:*",
     "@uvi/contracts": "workspace:*",
     "@uvi/event-engine": "workspace:*",
     "@uvi/hands-gestures": "workspace:*",

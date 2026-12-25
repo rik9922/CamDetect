@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { createWebShellServer } from './server';
 
-describe('@uvi/web (P13 Camera Studio with Events & Timeline + AI Companion)', () => {
+describe('@uvi/web (P14 Camera Studio with Experiences & Safe Automations)', () => {
   test('serves allowlisted HTML, CSS, JS, and synthetic MP4 replay fixture with traversal protection', async () => {
     const srv = createWebShellServer(0);
     try {
@@ -53,6 +53,12 @@ describe('@uvi/web (P13 Camera Studio with Events & Timeline + AI Companion)', (
       expect(html).toContain('id="aiAskBtn"');
       expect(html).toContain('id="aiResponseBox"');
       expect(html).toContain('AI interpretation only');
+      expect(html).toContain('id="experiencesPanel"');
+      expect(html).toContain('id="experiencesList"');
+      expect(html).toContain('id="automationsPanel"');
+      expect(html).toContain('id="automationsList"');
+      expect(html).toContain('id="executionsList"');
+      expect(html).toContain('Safe local actions only');
 
       // Never fake LIVE on initial load or include prohibited copy
       expect(html).not.toMatch(/>\s*LIVE\s*</);
@@ -84,6 +90,7 @@ describe('@uvi/web (P13 Camera Studio with Events & Timeline + AI Companion)', (
       expect(js).toContain('AI_STATUS_URL');
       expect(js).toContain('AI_ASK_URL');
       expect(js).toContain('askAiCompanion');
+      expect(js).toContain('refreshExperiencesAndAutomations');
       expect(js).toContain('Observed facts');
       expect(js).toContain('Uncertainty');
       expect(js).toContain('2D only');

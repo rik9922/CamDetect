@@ -1,18 +1,27 @@
 import { LocalAiCompanion, SUGGESTED_AI_PROMPTS } from '@uvi/ai-companion';
 import {
+  ExperienceManager,
+  SafeAutomationEngine,
+  type AutomationEventInput,
+  type AutomationRuleSpec,
+} from '@uvi/automations-experiences';
+import {
   CONTRACT_VERSION,
   isValidEventTransition,
   validateAiQuestionRequest,
+  validateAutomationRuleCreate,
   validateHandLandmarks,
   validatePoseKeypoints,
   validateTemporaryTrack,
   validateWsEnvelope,
   validateZonePolygon,
   type AiEvidenceContext,
+  type AutomationCondition,
   type CameraAdapterType,
   type CameraSessionState,
   type EventLifecycleState,
   type HandLandmarks,
+  type LocalAutomationActionType,
   type PoseKeypoints,
   type RuntimeHealth,
   type SpatialCalibration,
@@ -25,7 +34,7 @@ import { analyzeTrackMotion, ZoneActivityMonitor, type ZoneTrackInput } from '@u
 import { ObjectInteractionMonitor, type ObjectTrackInput } from '@uvi/object-interactions';
 import { analyzePosePosture } from '@uvi/pose-posture';
 import { createLogger, isOriginAllowed, loadRuntimeConfig, type RuntimeConfig } from '@uvi/utilities';
-import { UviDatabase } from './db';
+import { UviDatabase, type AutomationRuleRow, type EventWithEvidence } from './db';
 import { ModelRegistry } from './model-registry';
 import { generatePairingToken, isHostLoopback, isValidToken, RateLimiter, readJsonBodyBounded } from './security';
 import { VisionWorkerSupervisor } from './worker-supervisor';
@@ -127,7 +136,57 @@ export function createLocalRuntimeServer(opts: LocalRuntimeServerOptions = {}): 
   const limiter = new RateLimiter(opts.rateLimitMax ?? 120, 60_000);
   const eventEngine = new EventLifecycleEngine();
   const aiCompanion = opts.aiCompanion ?? new LocalAiCompanion();
+  const automationEngine = new SafeAutomationEngine();
+  const experienceManager = new ExperienceManager();
   const wsClients = new Set<{ send(data: string): void }>();
+
+  const parseRuleRow = (r: AutomationRuleRow): AutomationRuleSpec => ({
+    id: r.id,
+    name: r.name,
+    triggerEventType: r.trigger_event_type,
+    conditions: JSON.parse(r.conditions_json) as AutomationCondition[],
+    actionType: r.action_type,
+    actionConfig: JSON.parse(r.action_config_json) as Record<string, unknown>,
+    cooldownMs: r.cooldown_ms,
+    enabled: r.is_enabled === 1,
+  });
+
+  const dispatchConfirmedEvent = (
+    ev: EventWithEvidence,
+    correlationId: string,
+    extra: { fingerCount?: number | null } = {}
+  ) => {
+    if (ev.lifecycle_state !== 'CONFIRMED') return;
+    const autoEvent: AutomationEventInput = {
+      id: ev.id,
+      sessionId: ev.session_id,
+      sourceId: ev.source_id,
+      zoneId: ev.zone_id,
+      eventType: ev.event_type,
+      category: ev.category,
+      lifecycleState: ev.lifecycle_state,
+      summary: ev.summary,
+      fingerCount: extra.fingerCount ?? null,
+      evidenceCount: ev.evidence.length,
+    };
+    const rules = db.listAutomationRules().map(parseRuleRow);
+    const execs = automationEngine.evaluateConfirmedEvent(rules, autoEvent);
+    for (const rec of execs) {
+      db.recordAutomationExecution({
+        id: rec.id,
+        ruleId: rec.ruleId,
+        eventId: rec.eventId,
+        status: rec.status,
+        detail: rec.detail,
+        executedAtUtc: rec.executedAtUtc,
+      });
+      broadcast('automation.executed', correlationId, rec);
+    }
+    const updatedExps = experienceManager.handleConfirmedEvent(autoEvent);
+    if (updatedExps.length > 0) {
+      broadcast('experience.updated', correlationId, { states: experienceManager.getStates(), updated: updatedExps });
+    }
+  };
   const telemetry: LiveTelemetryState = {
     queueDepth: 0,
     droppedFrames: 0,
@@ -168,7 +227,7 @@ export function createLocalRuntimeServer(opts: LocalRuntimeServerOptions = {}): 
     p95LatencyMs: number | null;
   } => ({
     contractVersion: CONTRACT_VERSION,
-    phase: 'P13',
+    phase: 'P14',
     activeProfile: db.getActiveProfile()?.id ?? 'balanced',
     overloaded: telemetry.overloaded,
     overloadReason: telemetry.overloadReason,
@@ -270,7 +329,7 @@ export function createLocalRuntimeServer(opts: LocalRuntimeServerOptions = {}): 
         return Response.json(
           {
             contractVersion: CONTRACT_VERSION,
-            phase: 'P13',
+            phase: 'P14',
             platform: process.platform,
             arch: process.arch,
             bunVersion: Bun.version,
@@ -411,10 +470,15 @@ export function createLocalRuntimeServer(opts: LocalRuntimeServerOptions = {}): 
         const stopped = db.stopAllSessions('USER_STOP_ALL');
         eventEngine.expireAllActive();
         const expiredEvents = db.expireOpenEvents();
+        const stoppedExperiences = experienceManager.stopAll();
+        automationEngine.reset();
         resetTelemetry();
-        db.recordAudit(correlationId, 'session.stop_all', { stoppedCount: stopped, expiredEvents });
-        broadcast('session.stopped', correlationId, { stoppedCount: stopped, expiredEvents });
-        return Response.json({ stoppedCount: stopped, expiredEvents, telemetry: buildHealth() }, { headers: corsHeaders });
+        db.recordAudit(correlationId, 'session.stop_all', { stoppedCount: stopped, expiredEvents, stoppedExperiences });
+        broadcast('session.stopped', correlationId, { stoppedCount: stopped, expiredEvents, stoppedExperiences });
+        return Response.json(
+          { stoppedCount: stopped, expiredEvents, stoppedExperiences, telemetry: buildHealth() },
+          { headers: corsHeaders }
+        );
       }
 
       if (req.method === 'GET' && url.pathname === '/api/v1/profiles') {
@@ -634,7 +698,7 @@ export function createLocalRuntimeServer(opts: LocalRuntimeServerOptions = {}): 
         return Response.json(
           {
             contractVersion: CONTRACT_VERSION,
-            phase: 'P13',
+            phase: 'P14',
             status: approvedReady > 0 ? 'READY' : 'MODEL_UNAVAILABLE',
             modelLoaded: approvedReady > 0,
             approvedModelsCount: approvedReady,
@@ -1157,6 +1221,10 @@ export function createLocalRuntimeServer(opts: LocalRuntimeServerOptions = {}): 
           transitioned: ingested.transitioned,
           suppressedByCooldown: ingested.suppressedByCooldown,
         });
+        if (stored && ingested.transitioned && ingested.event.lifecycleState === 'CONFIRMED') {
+          const fc = typeof evidencePayload.fingerCount === 'number' ? evidencePayload.fingerCount : null;
+          dispatchConfirmedEvent(stored, correlationId, { fingerCount: fc });
+        }
         return Response.json(
           {
             event: stored,
@@ -1200,6 +1268,9 @@ export function createLocalRuntimeServer(opts: LocalRuntimeServerOptions = {}): 
         }
         db.recordAudit(correlationId, 'event.state_updated', { eventId, state: nextState });
         broadcast('event.updated', correlationId, { event: res.event, transitioned: true });
+        if (nextState === 'CONFIRMED') {
+          dispatchConfirmedEvent(res.event, correlationId);
+        }
         return Response.json({ event: res.event }, { headers: corsHeaders });
       }
 
@@ -1252,12 +1323,17 @@ export function createLocalRuntimeServer(opts: LocalRuntimeServerOptions = {}): 
         const sessionId = typeof d.sessionId === 'string' ? d.sessionId.trim() : undefined;
         const maxEvents = typeof d.maxEvents === 'number' ? d.maxEvents : 15;
         const preferVlm = typeof d.preferVlm === 'boolean' ? d.preferVlm : true;
-        const eventIds = Array.isArray(d.eventIds) ? (d.eventIds as string[]).map((x) => x.trim()) : undefined;
+        const eventIds = Array.isArray(d.eventIds)
+          ? [...new Set((d.eventIds as string[]).map((x) => x.trim()))]
+          : undefined;
 
         let confirmedRows = eventIds
           ? eventIds
               .map((id) => db.getEvent(id))
-              .filter((ev): ev is NonNullable<typeof ev> => ev !== null && ev.lifecycle_state === 'CONFIRMED')
+              .filter(
+                (ev): ev is NonNullable<typeof ev> =>
+                  ev !== null && ev.lifecycle_state === 'CONFIRMED' && (!sessionId || ev.session_id === sessionId)
+              )
           : db
               .listEventsFiltered({ sessionId, state: 'CONFIRMED', limit: maxEvents })
               .map((r) => db.getEvent(r.id)!)
@@ -1301,6 +1377,169 @@ export function createLocalRuntimeServer(opts: LocalRuntimeServerOptions = {}): 
         return Response.json(answer, { headers: corsHeaders });
       }
 
+      if (req.method === 'GET' && url.pathname === '/api/v1/experiences') {
+        return Response.json(
+          { catalog: experienceManager.listCatalog(), states: experienceManager.getStates() },
+          { headers: corsHeaders }
+        );
+      }
+
+      if (req.method === 'POST' && url.pathname === '/api/v1/experiences/stop-all') {
+        const deny = requireAuth();
+        if (deny) return deny;
+        const stoppedCount = experienceManager.stopAll();
+        db.recordAudit(correlationId, 'experiences.stop_all', { stoppedCount });
+        const states = experienceManager.getStates();
+        broadcast('experience.updated', correlationId, { states, stoppedCount });
+        return Response.json({ stoppedCount, states }, { headers: corsHeaders });
+      }
+
+      const expActionMatch = url.pathname.match(/^\/api\/v1\/experiences\/([^/]+)\/(start|stop)$/);
+      if (req.method === 'POST' && expActionMatch) {
+        const deny = requireAuth();
+        if (deny) return deny;
+        const expId = safeDecodeParam(expActionMatch[1]!);
+        if (expId === null) {
+          return Response.json({ error: 'Malformed URL parameter encoding.' }, { status: 400, headers: corsHeaders });
+        }
+        const action = expActionMatch[2]!;
+        try {
+          const state = action === 'start' ? experienceManager.start(expId) : experienceManager.stop(expId);
+          db.recordAudit(correlationId, `experience.${action}`, { expId, active: state.active });
+          broadcast('experience.updated', correlationId, { states: experienceManager.getStates(), updated: [state] });
+          return Response.json({ state }, { headers: corsHeaders });
+        } catch (err) {
+          return Response.json({ error: err instanceof Error ? err.message : String(err) }, { status: 404, headers: corsHeaders });
+        }
+      }
+
+      if (req.method === 'GET' && url.pathname === '/api/v1/automations/executions') {
+        const ruleId = url.searchParams.get('ruleId') ?? undefined;
+        const limitRaw = Number(url.searchParams.get('limit') ?? '50');
+        const executions = db.listAutomationExecutions({ ruleId, limit: Number.isFinite(limitRaw) ? limitRaw : 50 });
+        return Response.json({ executions }, { headers: corsHeaders });
+      }
+
+      if (req.method === 'POST' && url.pathname === '/api/v1/automations/preview') {
+        const deny = requireAuth();
+        if (deny) return deny;
+        const body = await readJsonBodyBounded(req);
+        if (!body.ok) return Response.json({ error: body.error }, { status: body.status, headers: corsHeaders });
+        if (!isPlainObject(body.data) || !isPlainObject(body.data.rule)) {
+          return Response.json({ error: 'Preview payload requires a rule object.' }, { status: 400, headers: corsHeaders });
+        }
+        const rCheck = validateAutomationRuleCreate(body.data.rule);
+        const rData = body.data.rule;
+        const spec: AutomationRuleSpec = {
+          id: typeof rData.id === 'string' && rData.id.trim() ? rData.id.trim() : 'preview',
+          name: String(rData.name ?? ''),
+          triggerEventType: String(rData.triggerEventType ?? ''),
+          conditions: Array.isArray(rData.conditions) ? (rData.conditions as AutomationCondition[]) : [],
+          actionType: rData.actionType as LocalAutomationActionType,
+          cooldownMs: typeof rData.cooldownMs === 'number' ? rData.cooldownMs : 1000,
+          enabled: true,
+        };
+        let evInput: AutomationEventInput | null = null;
+        if (typeof body.data.eventId === 'string' && body.data.eventId.trim()) {
+          const dbEv = db.getEvent(body.data.eventId.trim());
+          if (!dbEv) {
+            return Response.json({ error: `Event "${body.data.eventId.trim()}" not found.` }, { status: 404, headers: corsHeaders });
+          }
+          evInput = {
+            id: dbEv.id,
+            sessionId: dbEv.session_id,
+            sourceId: dbEv.source_id,
+            zoneId: dbEv.zone_id,
+            eventType: dbEv.event_type,
+            category: dbEv.category,
+            lifecycleState: dbEv.lifecycle_state,
+            summary: dbEv.summary,
+            evidenceCount: dbEv.evidence.length,
+          };
+        } else if (isPlainObject(body.data.event)) {
+          const e = body.data.event;
+          evInput = {
+            id: typeof e.id === 'string' ? e.id : 'preview_evt',
+            sessionId: typeof e.sessionId === 'string' ? e.sessionId : 'preview_sess',
+            sourceId: typeof e.sourceId === 'string' ? e.sourceId : 'replay-synthetic',
+            zoneId: typeof e.zoneId === 'string' ? e.zoneId : null,
+            eventType: typeof e.eventType === 'string' ? e.eventType : '',
+            category: typeof e.category === 'string' ? e.category : '',
+            lifecycleState: (typeof e.lifecycleState === 'string' ? e.lifecycleState : 'DETECTED') as EventLifecycleState,
+            summary: typeof e.summary === 'string' ? e.summary : '',
+            confidence: typeof e.confidence === 'number' ? e.confidence : null,
+            fingerCount: typeof e.fingerCount === 'number' ? e.fingerCount : null,
+            evidenceCount: typeof e.evidenceCount === 'number' ? e.evidenceCount : 0,
+          };
+        }
+        if (!evInput) {
+          return Response.json({ error: 'Preview requires either eventId or event object.' }, { status: 400, headers: corsHeaders });
+        }
+        const preview = automationEngine.evaluateRulePreview(spec, evInput);
+        return Response.json({ ...preview, ruleValid: rCheck.ok, ruleErrors: rCheck.errors }, { headers: corsHeaders });
+      }
+
+      if (req.method === 'GET' && url.pathname === '/api/v1/automations') {
+        return Response.json({ rules: db.listAutomationRules().map(parseRuleRow) }, { headers: corsHeaders });
+      }
+
+      if (req.method === 'POST' && url.pathname === '/api/v1/automations') {
+        const deny = requireAuth();
+        if (deny) return deny;
+        const body = await readJsonBodyBounded(req);
+        if (!body.ok) return Response.json({ error: body.error }, { status: body.status, headers: corsHeaders });
+        const check = validateAutomationRuleCreate(body.data);
+        if (!check.ok) {
+          return Response.json({ error: check.errors.join('; ') }, { status: 400, headers: corsHeaders });
+        }
+        const d = body.data as Record<string, unknown>;
+        const saved = db.upsertAutomationRule({
+          name: String(d.name).trim(),
+          triggerEventType: String(d.triggerEventType).trim(),
+          conditions: d.conditions as unknown[],
+          actionType: d.actionType as LocalAutomationActionType,
+          actionConfig: isPlainObject(d.actionConfig) ? d.actionConfig : {},
+          cooldownMs: d.cooldownMs as number,
+          enabled: d.enabled === true,
+        });
+        const dto = parseRuleRow(saved);
+        db.recordAudit(correlationId, 'automation.created', { ruleId: dto.id, actionType: dto.actionType, enabled: dto.enabled });
+        broadcast('automation.updated', correlationId, { rule: dto });
+        return Response.json({ rule: dto }, { status: 201, headers: corsHeaders });
+      }
+
+      const autoIdMatch = url.pathname.match(/^\/api\/v1\/automations\/([^/]+)$/);
+      if (autoIdMatch && (req.method === 'PATCH' || req.method === 'DELETE')) {
+        const deny = requireAuth();
+        if (deny) return deny;
+        const ruleId = safeDecodeParam(autoIdMatch[1]!);
+        if (ruleId === null) {
+          return Response.json({ error: 'Malformed URL parameter encoding.' }, { status: 400, headers: corsHeaders });
+        }
+        if (req.method === 'DELETE') {
+          const deleted = db.deleteAutomationRule(ruleId);
+          if (!deleted) {
+            return Response.json({ error: `Automation rule "${ruleId}" not found.` }, { status: 404, headers: corsHeaders });
+          }
+          db.recordAudit(correlationId, 'automation.deleted', { ruleId });
+          broadcast('automation.deleted', correlationId, { ruleId });
+          return Response.json({ deleted: true, ruleId }, { headers: corsHeaders });
+        }
+        const body = await readJsonBodyBounded(req);
+        if (!body.ok) return Response.json({ error: body.error }, { status: body.status, headers: corsHeaders });
+        if (!isPlainObject(body.data) || typeof body.data.enabled !== 'boolean') {
+          return Response.json({ error: 'enabled boolean is required.' }, { status: 400, headers: corsHeaders });
+        }
+        const updated = db.setAutomationRuleEnabled(ruleId, body.data.enabled);
+        if (!updated) {
+          return Response.json({ error: `Automation rule "${ruleId}" not found.` }, { status: 404, headers: corsHeaders });
+        }
+        const dto = parseRuleRow(updated);
+        db.recordAudit(correlationId, 'automation.toggled', { ruleId: dto.id, enabled: dto.enabled });
+        broadcast('automation.updated', correlationId, { rule: dto });
+        return Response.json({ rule: dto }, { headers: corsHeaders });
+      }
+
       if (req.method === 'GET' && url.pathname === '/api/v1/privacy') {
         return Response.json({ policy: db.getPrivacyPolicy() }, { headers: corsHeaders });
       }
@@ -1310,6 +1549,8 @@ export function createLocalRuntimeServer(opts: LocalRuntimeServerOptions = {}): 
         if (deny) return deny;
         const res = db.wipeAllLocalData(correlationId);
         eventEngine.reset();
+        experienceManager.stopAll();
+        automationEngine.reset();
         return Response.json({ wiped: true, ...res }, { headers: corsHeaders });
       }
 
@@ -1405,7 +1646,7 @@ export function createLocalRuntimeServer(opts: LocalRuntimeServerOptions = {}): 
     },
   });
 
-  logger.info('Local runtime listening', { host: cfg.host, port: server.port, phase: 'P13' });
+  logger.info('Local runtime listening', { host: cfg.host, port: server.port, phase: 'P14' });
 
   return {
     server,

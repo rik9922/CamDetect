@@ -14,7 +14,7 @@ describe('@uvi/local-runtime (P03 control plane & security)', () => {
       expect(res.headers.get('access-control-allow-origin')).toBe('http://127.0.0.1:4174');
       const data = (await res.json()) as Record<string, unknown>;
       expect(data.contractVersion).toBe(CONTRACT_VERSION);
-      expect(data.phase).toBe('P13');
+      expect(data.phase).toBe('P14');
       expect(data.bindAddress).toBe('127.0.0.1');
       expect(data.rawVideoStored).toBe(false);
 
@@ -317,7 +317,7 @@ describe('@uvi/local-runtime (P03 control plane & security)', () => {
       const detRes = await fetch(`http://127.0.0.1:${h.port}/api/v1/detections/status`);
       expect(detRes.status).toBe(200);
       const det = (await detRes.json()) as any;
-      expect(det.phase).toBe('P13');
+      expect(det.phase).toBe('P14');
       expect(det.status).toBe('MODEL_UNAVAILABLE');
       expect(det.modelLoaded).toBe(false);
       expect(det.approvedModelsCount).toBe(0);
@@ -1015,6 +1015,19 @@ describe('@uvi/local-runtime (P03 control plane & security)', () => {
       expect(grounded.commentary.abstained).toBe(false);
       expect(grounded.commentary.evidenceRefs).toEqual([confId]);
       expect(grounded.referencedEvents[0].id).toBe(confId);
+
+      // P13 hardening: cross-session eventIds are excluded when sessionId is supplied
+      const otherSess = ((await fetch(`http://127.0.0.1:${h.port}/api/v1/sessions`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ sourceId: 'replay-synthetic' }),
+      }).then((r) => r.json())) as any).session.id as string;
+      const cross = (await fetch(`http://127.0.0.1:${h.port}/api/v1/ai/ask`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ question: 'What gestures were detected?', sessionId: otherSess, eventIds: [confId, confId] }),
+      }).then((r) => r.json())) as any;
+      expect(cross.commentary.abstained).toBe(true);
     } finally {
       await h.stop();
     }
@@ -1072,6 +1085,153 @@ describe('@uvi/local-runtime (P03 control plane & security)', () => {
       expect(ans.commentary.evidenceRefs).toEqual([]);
     } finally {
       await h2.stop();
+    }
+  });
+
+  test('P14: opt-in experiences & safe local automations with preview, cooldown, and stop-all', async () => {
+    const h = createLocalRuntimeServer({ portOverride: 0 });
+    const headers = { 'x-uvi-token': h.pairingToken, 'content-type': 'application/json' };
+    try {
+      // Unsafe action rejected
+      const badRule = await fetch(`http://127.0.0.1:${h.port}/api/v1/automations`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          name: 'Bad Shell',
+          triggerEventType: 'gesture.*',
+          conditions: [],
+          actionType: 'SHELL_EXEC',
+          cooldownMs: 1000,
+        }),
+      });
+      expect(badRule.status).toBe(400);
+
+      // Dry-run preview
+      const prev = (await fetch(`http://127.0.0.1:${h.port}/api/v1/automations/preview`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          rule: {
+            name: 'Highlight',
+            triggerEventType: 'gesture.*',
+            conditions: [{ field: 'category', op: 'eq', value: 'gesture' }],
+            actionType: 'VISUAL_HIGHLIGHT',
+            cooldownMs: 1000,
+          },
+          event: {
+            eventType: 'gesture.open_palm',
+            category: 'gesture',
+            lifecycleState: 'CONFIRMED',
+            summary: 'Open palm observed',
+          },
+        }),
+      }).then((r) => r.json())) as any;
+      expect(prev.wouldExecute).toBe(true);
+
+      // Create & enable safe rule
+      const created = (await fetch(`http://127.0.0.1:${h.port}/api/v1/automations`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          name: 'Highlight Open Palm',
+          triggerEventType: 'gesture.*',
+          conditions: [{ field: 'category', op: 'eq', value: 'gesture' }],
+          actionType: 'VISUAL_HIGHLIGHT',
+          cooldownMs: 60_000,
+        }),
+      }).then((r) => r.json())) as any;
+      const ruleId = created.rule.id as string;
+      expect(created.rule.enabled).toBe(false);
+
+      await fetch(`http://127.0.0.1:${h.port}/api/v1/automations/${ruleId}`, {
+        method: 'PATCH',
+        headers,
+        body: JSON.stringify({ enabled: true }),
+      });
+
+      // Start opt-in experience
+      const startExp = await fetch(`http://127.0.0.1:${h.port}/api/v1/experiences/gesture-reaction/start`, {
+        method: 'POST',
+        headers,
+      });
+      expect(startExp.status).toBe(200);
+
+      // Ingest 3 frames to confirm gesture event -> triggers rule & experience
+      const sessId = ((await fetch(`http://127.0.0.1:${h.port}/api/v1/sessions`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ sourceId: 'replay-synthetic' }),
+      }).then((r) => r.json())) as any).session.id as string;
+
+      const send = (f: number, ms: number) =>
+        fetch(`http://127.0.0.1:${h.port}/api/v1/events/ingest`, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({
+            sessionId: sessId,
+            sourceId: 'replay-synthetic',
+            eventType: 'gesture.open_palm',
+            category: 'gesture',
+            summary: 'Open palm gesture observed',
+            frameId: f,
+            moduleId: 'hands-gestures',
+            modelVersion: 'builtin-1.0.0',
+            monotonicMs: ms,
+          }),
+        });
+      await send(1, 0);
+      await send(2, 100);
+      await send(3, 200);
+
+      const execs = (await fetch(`http://127.0.0.1:${h.port}/api/v1/automations/executions?ruleId=${ruleId}`).then((r) =>
+        r.json()
+      )) as any;
+      expect(execs.executions.length).toBe(1);
+      expect(execs.executions[0].status).toBe('EXECUTED');
+
+      const exps = (await fetch(`http://127.0.0.1:${h.port}/api/v1/experiences`).then((r) => r.json())) as any;
+      const reaction = exps.states.find((s: any) => s.id === 'gesture-reaction');
+      expect(reaction.triggerCount).toBe(1);
+      expect(reaction.active).toBe(true);
+
+      // Confirm second event with different eventType -> hits 60s cooldown on rule
+      const send2 = (f: number, ms: number) =>
+        fetch(`http://127.0.0.1:${h.port}/api/v1/events/ingest`, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({
+            sessionId: sessId,
+            sourceId: 'replay-synthetic',
+            eventType: 'gesture.thumbs_up',
+            category: 'gesture',
+            summary: 'Thumbs up gesture observed',
+            frameId: f,
+            moduleId: 'hands-gestures',
+            modelVersion: 'builtin-1.0.0',
+            monotonicMs: ms,
+          }),
+        });
+      await send2(10, 500);
+      await send2(11, 600);
+      await send2(12, 700);
+      const execs2 = (await fetch(`http://127.0.0.1:${h.port}/api/v1/automations/executions?ruleId=${ruleId}`).then((r) =>
+        r.json()
+      )) as any;
+      expect(execs2.executions.some((e: any) => e.status === 'SKIPPED_COOLDOWN')).toBe(true);
+
+      // Stop All stops active experiences
+      const stopAll = (await fetch(`http://127.0.0.1:${h.port}/api/v1/stop-all`, { method: 'POST', headers }).then(
+        (r) => r.json()
+      )) as any;
+      expect(stopAll.stoppedExperiences).toBe(1);
+
+      const del = await fetch(`http://127.0.0.1:${h.port}/api/v1/automations/${ruleId}`, {
+        method: 'DELETE',
+        headers,
+      });
+      expect(del.status).toBe(200);
+    } finally {
+      await h.stop();
     }
   });
 

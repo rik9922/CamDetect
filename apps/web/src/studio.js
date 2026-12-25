@@ -8,6 +8,9 @@
   const EVENTS_URL = 'http://127.0.0.1:4310/api/v1/events';
   const AI_STATUS_URL = 'http://127.0.0.1:4310/api/v1/ai/status';
   const AI_ASK_URL = 'http://127.0.0.1:4310/api/v1/ai/ask';
+  const EXPERIENCES_URL = 'http://127.0.0.1:4310/api/v1/experiences';
+  const AUTOMATIONS_URL = 'http://127.0.0.1:4310/api/v1/automations';
+  const AUTOMATION_EXECUTIONS_URL = 'http://127.0.0.1:4310/api/v1/automations/executions';
   const SVG_NS = 'http://www.w3.org/2000/svg';
   const PROHIBITED_LABELS = new Set([
     'identity', 'face_id', 'person_name', 'emotion', 'mood', 'smiling', 'happy',
@@ -94,6 +97,11 @@
     aiTokenInput: document.getElementById('aiTokenInput'),
     aiAskBtn: document.getElementById('aiAskBtn'),
     aiResponseBox: document.getElementById('aiResponseBox'),
+    experiencesCountPill: document.getElementById('experiencesCountPill'),
+    experiencesList: document.getElementById('experiencesList'),
+    automationsCountPill: document.getElementById('automationsCountPill'),
+    automationsList: document.getElementById('automationsList'),
+    executionsList: document.getElementById('executionsList'),
   };
 
   const ctx = els.canvas.getContext('2d', { willReadFrequently: false });
@@ -1097,6 +1105,119 @@
     }
   }
 
+  async function refreshExperiencesAndAutomations() {
+    if (els.experiencesList && els.experiencesCountPill) {
+      try {
+        const res = await fetch(EXPERIENCES_URL, { cache: 'no-store' });
+        if (res.ok) {
+          const data = await res.json();
+          const catalog = Array.isArray(data.catalog) ? data.catalog : [];
+          const states = Array.isArray(data.states) ? data.states : [];
+          const stateMap = new Map(states.map((s) => [s.id, s]));
+          const activeCount = states.filter((s) => s.active).length;
+          els.experiencesCountPill.textContent = `${activeCount} Active`;
+          els.experiencesCountPill.className = activeCount > 0 ? 'pill pill-privacy' : 'pill pill-idle';
+          els.experiencesList.textContent = '';
+          for (const item of catalog) {
+            const st = stateMap.get(item.id) || { active: false, score: 0, triggerCount: 0 };
+            const li = document.createElement('li');
+            li.className = 'event-evidence-item';
+            const top = document.createElement('div');
+            top.className = 'event-row-top';
+            const name = document.createElement('span');
+            name.className = 'event-row-summary';
+            name.textContent = item.name;
+            const badge = document.createElement('span');
+            badge.className = st.active ? 'event-state-badge state-confirmed' : 'event-state-badge state-expired';
+            badge.textContent = st.active ? 'ACTIVE' : 'OFF';
+            top.appendChild(name);
+            top.appendChild(badge);
+            const meta = document.createElement('div');
+            meta.className = 'event-row-meta';
+            meta.textContent = `${item.category} · score ${st.score} · triggers ${st.triggerCount} · opt-in`;
+            li.appendChild(top);
+            li.appendChild(meta);
+            els.experiencesList.appendChild(li);
+          }
+        }
+      } catch {
+        // leave honest offline default
+      }
+    }
+
+    if (els.automationsList && els.automationsCountPill) {
+      try {
+        const res = await fetch(AUTOMATIONS_URL, { cache: 'no-store' });
+        if (res.ok) {
+          const data = await res.json();
+          const rules = Array.isArray(data.rules) ? data.rules : [];
+          const enabledCount = rules.filter((r) => r.enabled).length;
+          els.automationsCountPill.textContent = `${enabledCount} Enabled`;
+          els.automationsCountPill.className = enabledCount > 0 ? 'pill pill-privacy' : 'pill pill-idle';
+          els.automationsList.textContent = '';
+          if (rules.length === 0) {
+            const li = document.createElement('li');
+            li.className = 'events-empty';
+            li.textContent = 'No automation rules configured yet.';
+            els.automationsList.appendChild(li);
+          } else {
+            for (const r of rules) {
+              const li = document.createElement('li');
+              li.className = 'event-evidence-item';
+              const top = document.createElement('div');
+              top.className = 'event-row-top';
+              const name = document.createElement('span');
+              name.className = 'event-row-summary';
+              name.textContent = r.name;
+              const badge = document.createElement('span');
+              badge.className = r.enabled ? 'event-state-badge state-confirmed' : 'event-state-badge state-expired';
+              badge.textContent = r.enabled ? 'ENABLED' : 'DISABLED';
+              top.appendChild(name);
+              top.appendChild(badge);
+              const meta = document.createElement('div');
+              meta.className = 'event-row-meta';
+              meta.textContent = `${r.triggerEventType} → ${r.actionType} · ${r.cooldownMs}ms`;
+              li.appendChild(top);
+              li.appendChild(meta);
+              els.automationsList.appendChild(li);
+            }
+          }
+        }
+      } catch {
+        // leave honest offline default
+      }
+    }
+
+    if (els.executionsList) {
+      try {
+        const res = await fetch(AUTOMATION_EXECUTIONS_URL, { cache: 'no-store' });
+        if (res.ok) {
+          const data = await res.json();
+          const execs = Array.isArray(data.executions) ? data.executions : [];
+          els.executionsList.textContent = '';
+          if (execs.length === 0) {
+            const li = document.createElement('li');
+            li.className = 'events-empty';
+            li.textContent = 'No executions recorded yet.';
+            els.executionsList.appendChild(li);
+          } else {
+            for (const ex of execs.slice(0, 10)) {
+              const li = document.createElement('li');
+              li.className = 'event-evidence-item';
+              const row = document.createElement('div');
+              row.className = 'event-row-meta';
+              row.textContent = `${ex.status} · ${ex.detail || ''} (${String(ex.executed_at_utc || '').slice(11, 19)})`;
+              li.appendChild(row);
+              els.executionsList.appendChild(li);
+            }
+          }
+        }
+      } catch {
+        // leave honest offline default
+      }
+    }
+  }
+
   async function pollRuntimeHealth() {
     try {
       const res = await fetch(RUNTIME_HEALTH_URL, { cache: 'no-store' });
@@ -1149,6 +1270,7 @@
     }
 
     await refreshEvents();
+    await refreshExperiencesAndAutomations();
 
     if (els.aiStatusPill) {
       try {

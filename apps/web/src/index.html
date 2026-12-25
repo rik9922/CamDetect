@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Universal Visual Intelligence — Live Camera Studio (P13)</title>
+  <title>Universal Visual Intelligence — Live Camera Studio (P14)</title>
   <link rel="stylesheet" href="/styles.css" />
 </head>
 <body>
@@ -43,14 +43,14 @@
 
       <div class="nav-group-label">Operations</div>
       <nav aria-label="Operations">
-        <span class="nav-item disabled">
+        <a href="#experiencesPanel" class="nav-item">
           <span>Experiences</span>
           <span class="nav-tag">P14</span>
-        </span>
-        <span class="nav-item disabled">
+        </a>
+        <a href="#automationsPanel" class="nav-item">
           <span>Automations</span>
           <span class="nav-tag">P14</span>
-        </span>
+        </a>
         <span class="nav-item disabled">
           <span>Analytics</span>
           <span class="nav-tag">P15</span>
@@ -67,7 +67,7 @@
         <span id="sidebarRuntimeDot" class="dot"></span>
         <span id="sidebarRuntimeText">Checking local runtime…</span>
       </div>
-      <div>127.0.0.1 loopback · Zero cloud<br />UVI v0.1.0 · P13 AI Companion</div>
+      <div>127.0.0.1 loopback · Zero cloud<br />UVI v0.1.0 · P14 Experiences &amp; Automations</div>
     </div>
   </aside>
 
@@ -337,6 +337,36 @@
           <div id="aiResponseBox" class="ai-response">
             Ask a question to inspect evidence-grounded facts, references, and uncertainty limits.
           </div>
+        </section>
+
+        <section id="experiencesPanel" class="card" aria-label="Opt-in Experiences">
+          <div class="card-header">
+            <h2>Opt-In Experiences</h2>
+            <span id="experiencesCountPill" class="pill pill-idle">0 Active</span>
+          </div>
+          <p class="subtle">
+            Opt-in only · Subscribes to confirmed events · Instant Stop (never auto-enabled).
+          </p>
+          <ul id="experiencesList" class="events-list">
+            <li class="events-empty">No experiences active. Connect local runtime to view or start opt-in experiences.</li>
+          </ul>
+        </section>
+
+        <section id="automationsPanel" class="card" aria-label="Safe Local Automations">
+          <div class="card-header">
+            <h2>Safe Local Automations</h2>
+            <span id="automationsCountPill" class="pill pill-idle">0 Enabled</span>
+          </div>
+          <p class="subtle">
+            Safe local actions only (no shell or external HTTP) · Cooldown &amp; circuit breaker enforced.
+          </p>
+          <ul id="automationsList" class="events-list">
+            <li class="events-empty">No automation rules configured yet.</li>
+          </ul>
+          <div class="ai-section-title" style="margin-top: 10px;">Recent Execution Audit</div>
+          <ul id="executionsList" class="events-list">
+            <li class="events-empty">No executions recorded yet.</li>
+          </ul>
         </section>
 
         <section class="card">

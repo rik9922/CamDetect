@@ -174,6 +174,40 @@ describe('UviDatabase (SQLite 3 WAL persistence)', () => {
     }
   });
 
+  test('persists automation rules CRUD and append-only execution audit history (P14)', () => {
+    const db = new UviDatabase(':memory:');
+    try {
+      const rule = db.upsertAutomationRule({
+        name: 'Highlight Open Palm',
+        triggerEventType: 'gesture.open_palm',
+        conditions: [{ field: 'category', op: 'eq', value: 'gesture' }],
+        actionType: 'VISUAL_HIGHLIGHT',
+        cooldownMs: 1000,
+        enabled: false,
+      });
+      expect(rule.is_enabled).toBe(0);
+      expect(db.listAutomationRules().length).toBe(1);
+
+      const toggled = db.setAutomationRuleEnabled(rule.id, true);
+      expect(toggled?.is_enabled).toBe(1);
+
+      const exec = db.recordAutomationExecution({
+        ruleId: rule.id,
+        eventId: null,
+        status: 'EXECUTED',
+        detail: 'Local UI highlight',
+      });
+      expect(exec.status).toBe('EXECUTED');
+      expect(db.listAutomationExecutions({ ruleId: rule.id }).length).toBe(1);
+
+      expect(db.deleteAutomationRule(rule.id)).toBe(true);
+      expect(db.listAutomationRules().length).toBe(0);
+      expect(db.listAutomationExecutions({ ruleId: rule.id }).length).toBe(0); // FK cascade
+    } finally {
+      db.close();
+    }
+  });
+
   test('wipeAllLocalData clears operational tables, runs VACUUM, and keeps one redacted audit record', () => {
     const db = new UviDatabase(':memory:');
     try {

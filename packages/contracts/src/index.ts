@@ -460,14 +460,57 @@ export const SAFE_LOCAL_AUTOMATION_ACTIONS = [
 
 export type LocalAutomationActionType = (typeof SAFE_LOCAL_AUTOMATION_ACTIONS)[number];
 
+export type AutomationExecutionStatus =
+  | 'EXECUTED'
+  | 'SKIPPED_COOLDOWN'
+  | 'BLOCKED_CIRCUIT_BREAKER'
+  | 'FAILED';
+
+export interface AutomationCondition {
+  field: string;
+  op: 'eq' | 'gte' | 'lte' | 'in';
+  value: string | number | string[];
+}
+
 export interface AutomationRule {
   id: string;
   name: string;
   triggerEventType: string;
-  conditions: Array<{ field: string; op: 'eq' | 'gte' | 'lte' | 'in'; value: string | number | string[] }>;
+  conditions: AutomationCondition[];
   actionType: LocalAutomationActionType;
   cooldownMs: number;
   enabled: boolean;
+}
+
+export interface AutomationExecutionRecord {
+  id: string;
+  ruleId: string;
+  eventId: string | null;
+  status: AutomationExecutionStatus;
+  detail: string;
+  executedAtUtc: string;
+}
+
+export interface ExperienceDefinition {
+  id: string;
+  name: string;
+  category: 'gesture' | 'challenge' | 'motion';
+  description: string;
+  requiredModule: string;
+  triggerEventTypes: string[];
+  cooldownMs: number;
+  optInDefault: false;
+}
+
+export interface ExperienceRuntimeState {
+  id: string;
+  active: boolean;
+  score: number;
+  triggerCount: number;
+  targetCount?: number;
+  lastFeedback: string | null;
+  lastTriggeredAtUtc: string | null;
+  startedAtUtc: string | null;
 }
 
 export interface WsEnvelope<T = unknown> {
@@ -600,6 +643,69 @@ export function validateAutomationRule(input: unknown): ValidationResult {
   if (typeof r.cooldownMs !== 'number' || r.cooldownMs < 250) {
     errors.push('cooldownMs must be >= 250ms to prevent rapid trigger loops');
   }
+  return { ok: errors.length === 0, errors };
+}
+
+const VALID_CONDITION_OPS = new Set(['eq', 'gte', 'lte', 'in']);
+
+export function validateAutomationRuleCreate(input: unknown): ValidationResult {
+  const errors: string[] = [];
+  if (!input || typeof input !== 'object' || Array.isArray(input)) {
+    return { ok: false, errors: ['AutomationRule must be a plain object'] };
+  }
+  const r = input as Record<string, unknown>;
+  if (typeof r.name !== 'string' || r.name.trim().length === 0 || r.name.length > 120) {
+    errors.push('name must be a non-empty string (<= 120 chars)');
+  }
+  if (
+    typeof r.triggerEventType !== 'string' ||
+    r.triggerEventType.trim().length === 0 ||
+    r.triggerEventType.length > 120
+  ) {
+    errors.push('triggerEventType must be a non-empty string (<= 120 chars)');
+  }
+  if (!Array.isArray(r.conditions) || r.conditions.length > 20) {
+    errors.push('conditions must be an array of up to 20 items');
+  } else {
+    r.conditions.forEach((cond, idx) => {
+      if (!cond || typeof cond !== 'object' || Array.isArray(cond)) {
+        errors.push(`conditions[${idx}] must be an object`);
+        return;
+      }
+      const c = cond as Record<string, unknown>;
+      if (typeof c.field !== 'string' || c.field.trim().length === 0) {
+        errors.push(`conditions[${idx}].field must be a non-empty string`);
+      }
+      if (typeof c.op !== 'string' || !VALID_CONDITION_OPS.has(c.op)) {
+        errors.push(`conditions[${idx}].op must be one of eq, gte, lte, in`);
+      }
+      const valOk =
+        typeof c.value === 'string' ||
+        (typeof c.value === 'number' && Number.isFinite(c.value)) ||
+        (Array.isArray(c.value) && c.value.every((v) => typeof v === 'string'));
+      if (!valOk) {
+        errors.push(`conditions[${idx}].value must be a string, finite number, or string[]`);
+      }
+    });
+  }
+  if (!(SAFE_LOCAL_AUTOMATION_ACTIONS as readonly string[]).includes(String(r.actionType))) {
+    errors.push(`Disallowed actionType "${String(r.actionType)}"; only safe local actions are permitted`);
+  }
+  if (
+    typeof r.cooldownMs !== 'number' ||
+    !Number.isInteger(r.cooldownMs) ||
+    r.cooldownMs < 250 ||
+    r.cooldownMs > 3_600_000
+  ) {
+    errors.push('cooldownMs must be an integer between 250 and 3600000');
+  }
+  if (r.actionConfig !== undefined && (!r.actionConfig || typeof r.actionConfig !== 'object' || Array.isArray(r.actionConfig))) {
+    errors.push('actionConfig must be a plain object when provided');
+  }
+  if (r.enabled !== undefined && typeof r.enabled !== 'boolean') {
+    errors.push('enabled must be a boolean when provided');
+  }
+  scanForbiddenWsValues(r, errors, 'automationRule');
   return { ok: errors.length === 0, errors };
 }
 
