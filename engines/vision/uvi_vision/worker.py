@@ -7,7 +7,10 @@ import sys
 import time
 from typing import Any, Dict, Optional, Tuple
 
+from uvi_vision.detector import OnnxObjectDetector
 from uvi_vision.health import get_vision_capabilities
+
+_DETECTOR = OnnxObjectDetector()
 
 MAX_LINE_BYTES = 65_536
 FORBIDDEN_KEYS = {
@@ -92,6 +95,8 @@ def handle_message(msg: Dict[str, Any]) -> Tuple[Dict[str, Any], bool]:
         return ({"id": req_id, "ok": True, "result": {"status": "pong"}}, False)
     if cmd == "capabilities":
         return ({"id": req_id, "ok": True, "result": get_vision_capabilities()}, False)
+    if cmd == "detect_status":
+        return ({"id": req_id, "ok": True, "result": _DETECTOR.get_status()}, False)
     if cmd == "analyze_meta":
         started = time.perf_counter()
         payload = msg.get("payload")

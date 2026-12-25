@@ -51,3 +51,11 @@ All notable changes to Universal Visual Intelligence (UVI) are documented here.
 - Added persisted profile switching (`GET /api/v1/profiles`, `POST /api/v1/profiles/active` with `409` gate) and live telemetry (`POST /api/v1/pipeline/telemetry`, WS `runtime.overloaded`, `stop-all` reset) in `@uvi/local-runtime`.
 - Upgraded `apps/web` Camera Studio with profile selector, gated High Detail option, queue depth, dropped frames, `p50`/`p95` latency, and `OVERLOADED` banner with `Switch to Low Resource` recovery button.
 - Verified end-to-end via `/opt/homebrew/bin/bun install --frozen-lockfile --dry-run && /opt/homebrew/bin/bun run verify` (`56/56` tests green across TS/Python/Figma).
+
+### Added — P06 (P02–P05 Polish, `@uvi/model-interfaces`, Python ONNX Detector Engine & Studio SVG Overlay)
+- Added `workflow_dispatch:` trigger to `.github/workflows/ci.yml`, updated `health.py` phase metadata to `P06`, and added `models/manifests/yolox-nano-coco-candidate.manifest.json` (`UNDER_EVALUATION`, zeroed SHA-256).
+- Created `@uvi/model-interfaces` with prohibited-label filter, box validation, IoU, class-aware NMS, and honest `UnavailableModelDetector` (`MODEL_UNAVAILABLE`, zero fabricated detections).
+- Added `engines/vision/uvi_vision/detector.py` (`OnnxObjectDetector`, optional `numpy`/`cv2`/`onnxruntime` imports, letterbox/unmap round-trip verified on `synthetic_test_clip.mp4` frame 0, strict `SEC-004` `APPROVED` + SHA-256 gate) and worker `detect_status` command.
+- Seeded `human-detection` & `object-detection` modules in SQLite, added `PATCH /api/v1/modules/:id` (auth, bounds `400`, URI `400`, WS `module.updated`) and `GET /api/v1/detections/status`.
+- Upgraded `apps/web` Camera Studio with editable SVG `#detectionOverlay`, **Detection Overlays** card, `Model Unavailable` badge, Person/Object toggles, Confidence slider, Overlay Legend, and `/api/v1/detections/status` polling.
+- Verified end-to-end via `/opt/homebrew/bin/bun install --frozen-lockfile --dry-run && /opt/homebrew/bin/bun run verify` (`65/65` tests green) plus stock Python `3.12` stdlib check (`7 ok, 1 skipped`).

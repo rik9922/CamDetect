@@ -12,6 +12,14 @@ describe('UviDatabase (SQLite 3 WAL persistence)', () => {
       const cams = db.listCameras();
       expect(cams.length).toBe(1);
       expect(cams[0]?.adapter_type).toBe('replay');
+      const mods = db.listModules();
+      expect(mods.map((m) => m.id)).toEqual(['human-detection', 'object-detection']);
+      expect(mods.every((m) => m.is_enabled === 0)).toBe(true);
+      const updated = db.updateModule('human-detection', { isEnabled: true, samplingFps: 12, threshold: 0.65 });
+      expect(updated?.is_enabled).toBe(1);
+      expect(updated?.sampling_fps).toBe(12);
+      expect(updated?.threshold).toBe(0.65);
+      expect(db.updateModule('nonexistent', { isEnabled: true })).toBeNull();
     } finally {
       db.close();
     }

@@ -132,7 +132,7 @@ export function createLocalRuntimeServer(opts: LocalRuntimeServerOptions = {}): 
     p95LatencyMs: number | null;
   } => ({
     contractVersion: CONTRACT_VERSION,
-    phase: 'P05',
+    phase: 'P06',
     activeProfile: db.getActiveProfile()?.id ?? 'balanced',
     overloaded: telemetry.overloaded,
     overloadReason: telemetry.overloadReason,
@@ -234,7 +234,7 @@ export function createLocalRuntimeServer(opts: LocalRuntimeServerOptions = {}): 
         return Response.json(
           {
             contractVersion: CONTRACT_VERSION,
-            phase: 'P05',
+            phase: 'P06',
             platform: process.platform,
             arch: process.arch,
             bunVersion: Bun.version,
@@ -485,6 +485,74 @@ export function createLocalRuntimeServer(opts: LocalRuntimeServerOptions = {}): 
         return Response.json({ modules: db.listModules() }, { headers: corsHeaders });
       }
 
+      const modulePatchMatch = url.pathname.match(/^\/api\/v1\/modules\/([^/]+)$/);
+      if (req.method === 'PATCH' && modulePatchMatch) {
+        const deny = requireAuth();
+        if (deny) return deny;
+        const moduleId = safeDecodeParam(modulePatchMatch[1]!);
+        if (moduleId === null) {
+          return Response.json({ error: 'Malformed URL parameter encoding.' }, { status: 400, headers: corsHeaders });
+        }
+        const body = await readJsonBodyBounded(req);
+        if (!body.ok) return Response.json({ error: body.error }, { status: body.status, headers: corsHeaders });
+        if (!isPlainObject(body.data)) {
+          return Response.json({ error: 'Module patch payload must be a JSON object.' }, { status: 400, headers: corsHeaders });
+        }
+        const d = body.data;
+        if (d.isEnabled !== undefined && typeof d.isEnabled !== 'boolean') {
+          return Response.json({ error: 'isEnabled must be a boolean.' }, { status: 400, headers: corsHeaders });
+        }
+        if (
+          d.samplingFps !== undefined &&
+          (typeof d.samplingFps !== 'number' || !Number.isFinite(d.samplingFps) || d.samplingFps < 1 || d.samplingFps > 30)
+        ) {
+          return Response.json({ error: 'samplingFps must be a number between 1 and 30.' }, { status: 400, headers: corsHeaders });
+        }
+        if (
+          d.threshold !== undefined &&
+          (typeof d.threshold !== 'number' || !Number.isFinite(d.threshold) || d.threshold < 0.1 || d.threshold > 0.95)
+        ) {
+          return Response.json({ error: 'threshold must be a number between 0.1 and 0.95.' }, { status: 400, headers: corsHeaders });
+        }
+        const updated = db.updateModule(moduleId, {
+          isEnabled: d.isEnabled,
+          samplingFps: d.samplingFps,
+          threshold: d.threshold,
+        });
+        if (!updated) {
+          return Response.json({ error: `Module "${moduleId}" not found.` }, { status: 404, headers: corsHeaders });
+        }
+        db.recordAudit(correlationId, 'module.updated', {
+          moduleId: updated.id,
+          isEnabled: updated.is_enabled === 1,
+          samplingFps: updated.sampling_fps,
+          threshold: updated.threshold,
+        });
+        broadcast('module.updated', correlationId, { module: updated });
+        return Response.json({ module: updated }, { headers: corsHeaders });
+      }
+
+      if (req.method === 'GET' && url.pathname === '/api/v1/detections/status') {
+        const approvedReady = models
+          .list()
+          .filter((m) => m.approvalStatus === 'APPROVED' && m.lifecycleState === 'READY').length;
+        return Response.json(
+          {
+            contractVersion: CONTRACT_VERSION,
+            phase: 'P06',
+            status: approvedReady > 0 ? 'READY' : 'MODEL_UNAVAILABLE',
+            modelLoaded: approvedReady > 0,
+            approvedModelsCount: approvedReady,
+            modules: db.listModules(),
+            reason:
+              approvedReady > 0
+                ? 'Approved local detection model ready.'
+                : 'No approved, SHA-256-verified detection model is installed. Candidate manifests remain UNDER_EVALUATION; zero fabricated detections are emitted.',
+          },
+          { headers: corsHeaders }
+        );
+      }
+
       if (req.method === 'GET' && url.pathname === '/api/v1/models') {
         return Response.json({ models: models.list() }, { headers: corsHeaders });
       }
@@ -614,7 +682,7 @@ export function createLocalRuntimeServer(opts: LocalRuntimeServerOptions = {}): 
     },
   });
 
-  logger.info('Local runtime listening', { host: cfg.host, port: server.port, phase: 'P05' });
+  logger.info('Local runtime listening', { host: cfg.host, port: server.port, phase: 'P06' });
 
   return {
     server,

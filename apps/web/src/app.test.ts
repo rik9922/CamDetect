@@ -23,6 +23,12 @@ describe('@uvi/web (P05 Camera Studio with profiles & backpressure)', () => {
       expect(html).toContain('Queue Depth');
       expect(html).toContain('Dropped Frames');
       expect(html).toContain('p50 / p95 Latency');
+      expect(html).toContain('id="detectionOverlay"');
+      expect(html).toContain('id="togglePersonOverlay"');
+      expect(html).toContain('id="toggleObjectOverlay"');
+      expect(html).toContain('id="confidenceSlider"');
+      expect(html).toContain('Model Unavailable');
+      expect(html).toContain('zero fabricated detections');
 
       // Never fake LIVE on initial load or include prohibited copy
       expect(html).not.toMatch(/>\s*LIVE\s*</);
@@ -43,6 +49,7 @@ describe('@uvi/web (P05 Camera Studio with profiles & backpressure)', () => {
       expect(js).toContain('REPLAY · Not LIVE');
       expect(js).toContain('OVERLOADED · Reduced Processing');
       expect(js).toContain('HIGH_DETAIL_MAX_P95_MS');
+      expect(js).toContain('renderDetections');
       expect(js).toContain('visibilitychange');
       expect(js).toContain('beforeunload');
 

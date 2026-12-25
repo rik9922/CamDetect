@@ -13,7 +13,7 @@ describe('@uvi/local-runtime (P03 control plane & security)', () => {
       expect(res.headers.get('access-control-allow-origin')).toBe('http://127.0.0.1:4174');
       const data = (await res.json()) as Record<string, unknown>;
       expect(data.contractVersion).toBe(CONTRACT_VERSION);
-      expect(data.phase).toBe('P05');
+      expect(data.phase).toBe('P06');
       expect(data.bindAddress).toBe('127.0.0.1');
       expect(data.rawVideoStored).toBe(false);
 
@@ -304,6 +304,76 @@ describe('@uvi/local-runtime (P03 control plane & security)', () => {
       expect(healthAfterStop.queueDepth).toBe(0);
       expect(healthAfterStop.overloaded).toBe(false);
       expect(healthAfterStop.previewFps).toBeNull();
+    } finally {
+      await h.stop();
+    }
+  });
+
+  test('P06: exposes honest MODEL_UNAVAILABLE detection status and validated PATCH /api/v1/modules/:id', async () => {
+    const h = createLocalRuntimeServer({ portOverride: 0 });
+    const headers = { 'x-uvi-token': h.pairingToken, 'content-type': 'application/json' };
+    try {
+      const detRes = await fetch(`http://127.0.0.1:${h.port}/api/v1/detections/status`);
+      expect(detRes.status).toBe(200);
+      const det = (await detRes.json()) as any;
+      expect(det.phase).toBe('P06');
+      expect(det.status).toBe('MODEL_UNAVAILABLE');
+      expect(det.modelLoaded).toBe(false);
+      expect(det.approvedModelsCount).toBe(0);
+      expect(det.modules.length).toBe(2);
+
+      // Auth & validation checks
+      const unauth = await fetch(`http://127.0.0.1:${h.port}/api/v1/modules/human-detection`, {
+        method: 'PATCH',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ isEnabled: true }),
+      });
+      expect(unauth.status).toBe(401);
+
+      const badUri = await fetch(`http://127.0.0.1:${h.port}/api/v1/modules/%E0%A4%A`, {
+        method: 'PATCH',
+        headers,
+        body: JSON.stringify({ isEnabled: true }),
+      });
+      expect(badUri.status).toBe(400);
+
+      const badThresh = await fetch(`http://127.0.0.1:${h.port}/api/v1/modules/human-detection`, {
+        method: 'PATCH',
+        headers,
+        body: JSON.stringify({ threshold: 0.99 }),
+      });
+      expect(badThresh.status).toBe(400);
+
+      const missingMod = await fetch(`http://127.0.0.1:${h.port}/api/v1/modules/no-such-mod`, {
+        method: 'PATCH',
+        headers,
+        body: JSON.stringify({ isEnabled: true }),
+      });
+      expect(missingMod.status).toBe(404);
+
+      // Valid update + WS module.updated broadcast
+      const ws = new WebSocket(`ws://127.0.0.1:${h.port}/api/v1/ws?token=${h.pairingToken}`);
+      const wsMsgs: any[] = [];
+      await new Promise<void>((resolve, reject) => {
+        ws.onopen = () => resolve();
+        ws.onerror = () => reject(new Error('WS failed'));
+      });
+      ws.onmessage = (evt) => wsMsgs.push(JSON.parse(String(evt.data)));
+
+      const okPatch = await fetch(`http://127.0.0.1:${h.port}/api/v1/modules/human-detection`, {
+        method: 'PATCH',
+        headers,
+        body: JSON.stringify({ isEnabled: true, samplingFps: 12, threshold: 0.6 }),
+      });
+      expect(okPatch.status).toBe(200);
+      const patched = ((await okPatch.json()) as any).module;
+      expect(patched.is_enabled).toBe(1);
+      expect(patched.sampling_fps).toBe(12);
+      expect(patched.threshold).toBe(0.6);
+
+      await new Promise((r) => setTimeout(r, 25));
+      ws.close();
+      expect(wsMsgs.some((m) => m.type === 'module.updated' && m.payload.module.id === 'human-detection')).toBe(true);
     } finally {
       await h.stop();
     }

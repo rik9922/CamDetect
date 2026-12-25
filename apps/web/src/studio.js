@@ -3,6 +3,14 @@
 
   const REPLAY_CLIP_URL = '/fixtures/synthetic_test_clip.mp4';
   const RUNTIME_HEALTH_URL = 'http://127.0.0.1:4310/api/v1/health';
+  const DETECTIONS_STATUS_URL = 'http://127.0.0.1:4310/api/v1/detections/status';
+  const SVG_NS = 'http://www.w3.org/2000/svg';
+  const PROHIBITED_LABELS = new Set([
+    'identity', 'face_id', 'person_name', 'emotion', 'mood', 'smiling', 'happy',
+    'angry', 'sad', 'fearful', 'disgusted', 'surprised', 'suspicious', 'criminal',
+    'dishonest', 'intent', 'age', 'gender', 'ethnicity', 'race', 'demographic',
+    'medical_diagnosis', 'fall_guaranteed',
+  ]);
   const HIGH_DETAIL_MAX_P95_MS = 35;
   const LATENCY_WINDOW_SIZE = 120;
   const SATURATION_WINDOW_MS = 2000;
@@ -18,6 +26,7 @@
   const els = {
     videoStage: document.getElementById('videoStage'),
     video: document.getElementById('cameraVideo'),
+    detectionOverlay: document.getElementById('detectionOverlay'),
     canvas: document.getElementById('samplingCanvas'),
     stageStateBadge: document.getElementById('stageStateBadge'),
     stageStateDot: document.getElementById('stageStateDot'),
@@ -59,6 +68,12 @@
     metricDropped: document.getElementById('metricDropped'),
     metricFrames: document.getElementById('metricFrames'),
     metricProfile: document.getElementById('metricProfile'),
+    detectorStatusPill: document.getElementById('detectorStatusPill'),
+    detectorNote: document.getElementById('detectorNote'),
+    togglePersonOverlay: document.getElementById('togglePersonOverlay'),
+    toggleObjectOverlay: document.getElementById('toggleObjectOverlay'),
+    confidenceSlider: document.getElementById('confidenceSlider'),
+    confidenceValue: document.getElementById('confidenceValue'),
   };
 
   const ctx = els.canvas.getContext('2d', { willReadFrequently: false });
@@ -326,8 +341,73 @@
     }
   }
 
+  let lastDetections = [];
+
+  function clearDetectionOverlay() {
+    lastDetections = [];
+    if (!els.detectionOverlay) return;
+    while (els.detectionOverlay.firstChild) {
+      els.detectionOverlay.removeChild(els.detectionOverlay.firstChild);
+    }
+  }
+
+  function isProhibitedDetectionLabel(label) {
+    const norm = String(label || '').trim().toLowerCase().replace(/[\s-]+/g, '_');
+    if (!norm || PROHIBITED_LABELS.has(norm)) return true;
+    for (const blocked of PROHIBITED_LABELS) {
+      if (norm.startsWith(`${blocked}_`) || norm.endsWith(`_${blocked}`)) return true;
+    }
+    return false;
+  }
+
+  function renderDetections(detections) {
+    if (!els.detectionOverlay) return;
+    while (els.detectionOverlay.firstChild) {
+      els.detectionOverlay.removeChild(els.detectionOverlay.firstChild);
+    }
+    lastDetections = Array.isArray(detections) ? detections : [];
+    const showPerson = els.togglePersonOverlay ? els.togglePersonOverlay.checked : true;
+    const showObjects = els.toggleObjectOverlay ? els.toggleObjectOverlay.checked : true;
+    const minConf = els.confidenceSlider ? Number(els.confidenceSlider.value) : 0.5;
+
+    for (const det of lastDetections) {
+      if (!det || typeof det.classLabel !== 'string' || !det.box) continue;
+      if (isProhibitedDetectionLabel(det.classLabel)) continue;
+      const cls = det.classLabel.trim().toLowerCase();
+      if (cls === 'person' ? !showPerson : !showObjects) continue;
+      if (typeof det.confidence !== 'number' || det.confidence < minConf) continue;
+
+      const x = Math.max(0, Math.min(1, det.box.x)) * 1000;
+      const y = Math.max(0, Math.min(1, det.box.y)) * 1000;
+      const w = Math.max(0, Math.min(1, det.box.w)) * 1000;
+      const h = Math.max(0, Math.min(1, det.box.h)) * 1000;
+      const stroke = cls === 'person' ? '#147D73' : '#5C8DB8';
+
+      const rect = document.createElementNS(SVG_NS, 'rect');
+      rect.setAttribute('x', x.toFixed(1));
+      rect.setAttribute('y', y.toFixed(1));
+      rect.setAttribute('width', w.toFixed(1));
+      rect.setAttribute('height', h.toFixed(1));
+      rect.setAttribute('fill', 'none');
+      rect.setAttribute('stroke', stroke);
+      rect.setAttribute('stroke-width', '3');
+      rect.setAttribute('rx', '6');
+      els.detectionOverlay.appendChild(rect);
+
+      const label = document.createElementNS(SVG_NS, 'text');
+      label.setAttribute('x', (x + 6).toFixed(1));
+      label.setAttribute('y', Math.max(18, y - 6).toFixed(1));
+      label.setAttribute('fill', '#FFFFFF');
+      label.setAttribute('font-size', '18');
+      label.setAttribute('font-weight', '600');
+      label.textContent = `${cls} ${(det.confidence * 100).toFixed(0)}%`;
+      els.detectionOverlay.appendChild(label);
+    }
+  }
+
   function releaseMedia(reason, nextState = 'STOPPED') {
     stopSamplingLoop();
+    clearDetectionOverlay();
     if (activeStream) {
       for (const track of activeStream.getTracks()) {
         try {
@@ -547,6 +627,27 @@
       els.runtimeDetail.textContent =
         'Local runtime is not running at http://127.0.0.1:4310. Browser camera capture works standalone; start gateway with: bun run start:runtime';
     }
+
+    try {
+      const detRes = await fetch(DETECTIONS_STATUS_URL, { cache: 'no-store' });
+      if (!detRes.ok) throw new Error(`HTTP ${detRes.status}`);
+      const det = await detRes.json();
+      if (det.modelLoaded) {
+        els.detectorStatusPill.className = 'pill pill-privacy';
+        els.detectorStatusPill.textContent = `Detector Ready (${det.approvedModelsCount})`;
+        els.detectorNote.textContent = det.reason || 'Approved local detection model ready.';
+      } else {
+        els.detectorStatusPill.className = 'pill pill-warning';
+        els.detectorStatusPill.textContent = 'Model Unavailable · No Approved Weights';
+        els.detectorNote.textContent =
+          det.reason || 'No approved detection model installed — overlay remains empty; zero fabricated detections.';
+      }
+    } catch {
+      els.detectorStatusPill.className = 'pill pill-warning';
+      els.detectorStatusPill.textContent = 'Model Unavailable · Runtime Offline';
+      els.detectorNote.textContent =
+        'No approved detection model installed — overlay remains empty; zero fabricated detections.';
+    }
   }
 
   // Bind UI controls
@@ -555,6 +656,12 @@
   els.loadReplayBtn.addEventListener('click', () => void startReplayClip());
   els.emptyReplayBtn.addEventListener('click', () => void startReplayClip());
   els.refreshDevicesBtn.addEventListener('click', () => void refreshDevices());
+  els.togglePersonOverlay.addEventListener('change', () => renderDetections(lastDetections));
+  els.toggleObjectOverlay.addEventListener('change', () => renderDetections(lastDetections));
+  els.confidenceSlider.addEventListener('input', () => {
+    els.confidenceValue.textContent = Number(els.confidenceSlider.value).toFixed(2);
+    renderDetections(lastDetections);
+  });
   els.profileSelect.addEventListener('change', () => applyProfile(els.profileSelect.value, 'user selection'));
   els.switchLowResourceBtn.addEventListener('click', () => {
     updateOverloadUi(false, null);

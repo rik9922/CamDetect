@@ -1,0 +1,16 @@
+{
+  "id": "yolox-nano-coco-candidate",
+  "name": "YOLOX-Nano COCO (Candidate)",
+  "version": "0.1.1-eval",
+  "task": "person-object-detection",
+  "publisher": "Megvii / YOLOX",
+  "sourceUrl": "https://github.com/Megvii-BaseDetection/YOLOX",
+  "expectedSha256": "0000000000000000000000000000000000000000000000000000000000000000",
+  "sizeBytes": 3800000,
+  "runtime": "onnxruntime",
+  "codeLicense": "Apache-2.0 (verify exact commit)",
+  "weightLicense": "UNVERIFIED — verify exact ONNX checkpoint terms before approval",
+  "approvalStatus": "UNDER_EVALUATION",
+  "lifecycleState": "AVAILABLE",
+  "note": "Placeholder candidate manifest only. SHA-256 is intentionally zeroed until official artifact is verified and approved."
+}

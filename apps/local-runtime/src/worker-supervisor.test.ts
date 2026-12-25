@@ -27,6 +27,11 @@ describe('VisionWorkerSupervisor (P03 bounded IPC)', () => {
       expect(metaRes.modelsLoaded).toBe(false);
       expect(metaRes.detections).toEqual([]);
 
+      const detStatus = await sup.sendCommand('detect_status');
+      expect(detStatus.status).toBe('model_unavailable');
+      expect(detStatus.modelLoaded).toBe(false);
+      expect(detStatus.approvedModelsCount).toBe(0);
+
       await expect(
         sup.sendCommand('analyze_meta', 3000, {
           nested: { imageBase64: 'AAAA' },

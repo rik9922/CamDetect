@@ -58,6 +58,17 @@ export interface ProcessingProfileRow {
   updated_at_utc: string;
 }
 
+export interface IntelligenceModuleRow {
+  id: string;
+  name: string;
+  category: string;
+  model_version_id: string | null;
+  is_enabled: number;
+  sampling_fps: number;
+  threshold: number | null;
+  limitations: string;
+}
+
 export class UviDatabase {
   public readonly db: Database;
 
@@ -129,6 +140,24 @@ export class UviDatabase {
          VALUES ('replay-synthetic', 'Synthetic Test Clip (Replay — not LIVE)', 'replay', 'synthetic_test_clip.mp4', 1, NULL, ?, ?)`
       )
       .run(now, now);
+
+    this.db
+      .query(
+        `INSERT OR IGNORE INTO intelligence_modules
+         (id, name, category, model_version_id, is_enabled, sampling_fps, threshold, limitations)
+         VALUES ('human-detection', 'Human Detection', 'human', NULL, 0, 10, 0.5,
+                 'Detects person bounding boxes only; no identity, age, gender, or emotion inference. Requires an approved local detection model.')`
+      )
+      .run();
+
+    this.db
+      .query(
+        `INSERT OR IGNORE INTO intelligence_modules
+         (id, name, category, model_version_id, is_enabled, sampling_fps, threshold, limitations)
+         VALUES ('object-detection', 'Common Object Detection', 'objects', NULL, 0, 10, 0.5,
+                 'Detects selected common indoor/workspace objects; performance degrades under low light or heavy occlusion. Requires an approved local detection model.')`
+      )
+      .run();
   }
 
   listCameras(): CameraSourceRow[] {
@@ -260,10 +289,41 @@ export class UviDatabase {
       .all(Math.max(1, Math.min(limit, 500))) as Array<Record<string, unknown>>;
   }
 
-  listModules(): Array<Record<string, unknown>> {
+  listModules(): IntelligenceModuleRow[] {
     return this.db
       .query('SELECT * FROM intelligence_modules ORDER BY id')
-      .all() as Array<Record<string, unknown>>;
+      .all() as IntelligenceModuleRow[];
+  }
+
+  getModule(id: string): IntelligenceModuleRow | null {
+    return (
+      (this.db
+        .query('SELECT * FROM intelligence_modules WHERE id = ?')
+        .get(id) as IntelligenceModuleRow | null) ?? null
+    );
+  }
+
+  updateModule(
+    id: string,
+    patch: { isEnabled?: boolean; samplingFps?: number; threshold?: number }
+  ): IntelligenceModuleRow | null {
+    const existing = this.getModule(id);
+    if (!existing) return null;
+    this.db
+      .query(
+        `UPDATE intelligence_modules
+         SET is_enabled = ?,
+             sampling_fps = ?,
+             threshold = ?
+         WHERE id = ?`
+      )
+      .run(
+        patch.isEnabled === undefined ? existing.is_enabled : patch.isEnabled ? 1 : 0,
+        patch.samplingFps ?? existing.sampling_fps,
+        patch.threshold ?? existing.threshold,
+        id
+      );
+    return this.getModule(id);
   }
 
   listProfiles(): ProcessingProfileRow[] {

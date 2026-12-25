@@ -19,6 +19,12 @@ class TestVisionWorker(unittest.TestCase):
         self.assertEqual(resp2["result"]["engine"], "uvi-vision")
         self.assertFalse(stop2)
 
+        resp_det, stop_det = handle_message({"id": "2b", "cmd": "detect_status"})
+        self.assertTrue(resp_det["ok"])
+        self.assertEqual(resp_det["result"]["status"], "model_unavailable")
+        self.assertFalse(resp_det["result"]["modelLoaded"])
+        self.assertFalse(stop_det)
+
         resp3, stop3 = handle_message({"id": "3", "cmd": "shutdown"})
         self.assertTrue(resp3["ok"])
         self.assertTrue(stop3)

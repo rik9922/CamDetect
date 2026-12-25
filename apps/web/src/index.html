@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Universal Visual Intelligence — Live Camera Studio (P05)</title>
+  <title>Universal Visual Intelligence — Live Camera Studio (P06)</title>
   <link rel="stylesheet" href="/styles.css" />
 </head>
 <body>
@@ -67,7 +67,7 @@
         <span id="sidebarRuntimeDot" class="dot"></span>
         <span id="sidebarRuntimeText">Checking local runtime…</span>
       </div>
-      <div>127.0.0.1 loopback · Zero cloud<br />UVI v0.1.0 · P05 Frame Pipeline</div>
+      <div>127.0.0.1 loopback · Zero cloud<br />UVI v0.1.0 · P06 Detection Engine</div>
     </div>
   </aside>
 
@@ -110,6 +110,7 @@
           </div>
 
           <video id="cameraVideo" playsinline muted></video>
+          <svg id="detectionOverlay" class="detection-overlay" viewBox="0 0 1000 1000" preserveAspectRatio="none" aria-label="Detection overlay"></svg>
           <canvas id="samplingCanvas" class="hidden-canvas" width="320" height="180"></canvas>
 
           <div class="stage-empty" id="stageEmpty">
@@ -221,6 +222,34 @@
             <div class="metric">
               <span>Active Profile</span>
               <strong id="metricProfile">Balanced</strong>
+            </div>
+          </div>
+        </section>
+
+        <section class="card">
+          <div class="card-header">
+            <h2>Detection Overlays</h2>
+            <span id="detectorStatusPill" class="pill pill-warning">Model Unavailable · No Approved Weights</span>
+          </div>
+          <p class="subtle" id="detectorNote">
+            No approved detection model installed — overlay remains empty; zero fabricated detections.
+          </p>
+          <div class="overlay-controls">
+            <div class="toggle-row">
+              <label><input id="togglePersonOverlay" type="checkbox" checked /> Person Boxes</label>
+              <label><input id="toggleObjectOverlay" type="checkbox" checked /> Object Boxes</label>
+            </div>
+            <div class="slider-row">
+              <div class="slider-header">
+                <label for="confidenceSlider">Confidence Threshold</label>
+                <span id="confidenceValue">0.50</span>
+              </div>
+              <input id="confidenceSlider" type="range" min="0.25" max="0.90" step="0.05" value="0.50" />
+            </div>
+            <div class="legend-row" aria-label="Overlay legend">
+              <span class="legend-item"><span class="legend-swatch"></span>Person</span>
+              <span class="legend-item"><span class="legend-swatch object"></span>Object</span>
+              <span class="legend-item"><span class="legend-swatch zone"></span>Zone (planned)</span>
             </div>
           </div>
         </section>

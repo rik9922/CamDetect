@@ -1,6 +1,6 @@
 # Requirements Traceability Matrix — UVI
 
-- **Updated**: 2026-12-25 (P05)
+- **Updated**: 2026-12-25 (P06)
 - **Status values**: `SPECIFIED`, `DESIGNED_IN_FIGMA_PLUGIN`, `POC_TESTED`, `IMPLEMENTED`, `VERIFIED`, `BLOCKED`
 
 | Req ID | Priority | Phase | Design Reference (`figma-plugin`) | Code / POC | Verification / Evidence | Status |
@@ -8,7 +8,8 @@
 | `CAM-001`..`CAM-004` | P0 | P04 | P01 `Camera Setup`, `Camera Test`, `Permission Dialog/Denied`, `Live Studio` | `packages/camera-interfaces/`, `apps/web/src/{index.html,studio.js,server.ts}` | `camera-adapters.test.ts` + `app.test.ts` (automated green; physical webcam browser check pending) | `VERIFIED` |
 | `CAM-005`..`CAM-006` | P1/P2 | P16 | P01 `Multi-Camera Grid & Focus (Phase-gated P16)` | Not started | Scheduled P16 | `DESIGNED_IN_FIGMA_PLUGIN` |
 | `FRM-001`..`FRM-003` | P0 | P05 | P01 `Live Studio` (preview vs analysis FPS), P02 `Runtime Overview` | `packages/frame-pipeline/`, `packages/contracts/src/index.ts`, `apps/web/src/studio.js` | `pipeline.test.ts` + `contracts.test.ts` (`10,000`-frame stress green, monotonic `frameId`) | `VERIFIED` |
-| `DET-001`..`DET-002` | P0 | P06/P08 | P01 `Intelligence Modules`, `Human Detail`, `Hands Detail` | `poc/poc-b-vision/benchmark_vision.py` | `.venv` Python 3.12 decode measured (`1.069 ms` p50, `cv2 5.1.0`, `numpy 2.5.5`, `onnxruntime 1.32.0` + `CoreMLExecutionProvider`); `mediapipe` & weights pending | `POC_TESTED` |
+| `DET-001` | P0 | P06 | P01 `Intelligence Modules`, `Human Detail`, `Object Detail` | `packages/model-interfaces/`, `engines/vision/uvi_vision/detector.py`, `apps/local-runtime/src/server.ts` | `model-interfaces.test.ts` + `test_detector.py` (8 `.venv` / 7+1 stdlib) + `/api/v1/detections/status` (`MODEL_UNAVAILABLE` until approved weights) | `VERIFIED` |
+| `DET-002` | P0 | P08 | P01 `Hands Detail` | `poc/poc-b-vision/benchmark_vision.py` | `.venv` decode measured (`1.069 ms` p50, `onnxruntime 1.32.0`); `mediapipe` & weights pending | `POC_TESTED` |
 | `DET-003` | P1 | P09 | P01 `Pose & Posture Detail` | Not started | Scheduled P09 | `DESIGNED_IN_FIGMA_PLUGIN` |
 | `FRM-004` | P0 | P01/P03/P05 | P01 `Live Studio`, P02 `Runtime Overview` | `packages/contracts/src/index.ts`, `apps/local-runtime/src/server.ts`, `engines/vision/uvi_vision/worker.py` | `contracts.test.ts` + live WS test + `test_worker.py` reject raw frames | `VERIFIED` |
 | `TRK-001`..`TRK-002` | P0/P1 | P07 | P00 `Editable CV Overlays`, P01 `Live Studio` (`Person 01` temp track) | `packages/contracts/src/index.ts` (`validateTemporaryTrack`) | `contracts.test.ts` rejects biometric/identity/emotion fields (`6 pass, 0 fail`) | `POC_TESTED` |
