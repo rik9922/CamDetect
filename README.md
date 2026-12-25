@@ -11,7 +11,7 @@ Universal Visual Intelligence is a local-first, privacy-preserving web visual-in
 ## Current Status
 
 - **Design System & Figma Plugin (`figma-plugin/`)**: Complete local Figma Development Plugin generating 3 Starter-safe pages, 69 bound variables, 51 styles, 44 SVG icons, 17 named Figma `SectionNode`s, 7 `ComponentSet`s + 13 standalone components (`282` real `InstanceNode`s), **73 editable screens**, and **667 same-page prototype links** across 7 flows (`Journeys A–G`). Verified via `bun test` (`13 pass, 0 fail`). Live Figma Desktop visual import remains a manual user step.
-- **Software Implementation Phase**: **P03 (`PASS` — SQLite WAL persistence, security guards, pairing auth, validated WebSocket, Python worker supervisor, SHA-256 model registry; `41/41` tests green)**. GitHub Actions CI (`eb8c736`) passing. P00 live webcam / `mediapipe` / Ollama VLM benchmarks remain transparently tracked as open prerequisites for model-shipping phases (see [IMPLEMENTATION_STATUS.md](docs/implementation/IMPLEMENTATION_STATUS.md) and [P03_REPORT.md](docs/phases/P03_REPORT.md)). Next: **P04**.
+- **Software Implementation Phase**: **P04 (`PASS` — P03 runtime hardening + `@uvi/camera-interfaces` adapters + interactive light-first Camera Studio with synthetic MP4 replay; `48/48` tests green)**. GitHub Actions CI (`P02` and `P03`) passing. P00 live webcam / `mediapipe` / Ollama VLM benchmarks remain transparently tracked as open prerequisites for model-shipping phases (see [IMPLEMENTATION_STATUS.md](docs/implementation/IMPLEMENTATION_STATUS.md) and [P04_REPORT.md](docs/phases/P04_REPORT.md)). Next: **P05**.
 
 ## Repository Layout
 
@@ -51,16 +51,16 @@ CamDetect/
 ## Verification Commands
 
 ```bash
-# Run full P02 verification pipeline (lint + strict tsc + TS/Python/Figma tests)
+# Run full verification pipeline (lint + strict tsc + TS/Python/Figma tests)
 /opt/homebrew/bin/bun run verify
 
-# Start minimal P02 loopback services (in separate terminals)
+# Start local runtime gateway & interactive Camera Studio (in separate terminals)
 /opt/homebrew/bin/bun run start:runtime   # http://127.0.0.1:4310/api/v1/health
 /opt/homebrew/bin/bun run start:web       # http://127.0.0.1:4174
 ```
 
 ## Limitations
 
-- Production application runtime, gateway, database, and UI screens (`P02–P17`) are not implemented yet.
+- Intelligence modules, event timeline, AI companion, automations, analytics, and multi-camera/RTSP (`P05–P17`) are not implemented yet.
 - Model candidates in `docs/licensing/MODEL_ASSET_REGISTER.md` are `UNDER_EVALUATION` / `PROPOSED` — none are approved for shipping yet.
-- Live hardware webcam capture requires interactive browser permission via `http://127.0.0.1:4173`.
+- Physical webcam capture requires interactive browser permission via `http://127.0.0.1:4174` (deterministic synthetic replay clip works without a physical camera).

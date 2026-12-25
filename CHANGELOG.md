@@ -36,3 +36,9 @@ All notable changes to Universal Visual Intelligence (UVI) are documented here.
 - Added manifest-driven `ModelRegistry` with all 9 states, explicit consent gate, SHA-256 verifier, and `UNDER_EVALUATION` sample manifest.
 - Added bounded JSON-line stdio Python 3.12 worker (`uvi_vision.worker`) and `VisionWorkerSupervisor` with startup ping/capabilities and restart cap.
 - Verified end-to-end via `/opt/homebrew/bin/bun run verify` (`41/41` tests green across TS/Python/Figma).
+
+### Added — P04 (P03 Hardening, `@uvi/camera-interfaces` & Interactive Camera Studio)
+- Hardened P03 local runtime: `POST /api/v1/cameras` (auth required; RTSP gated 403 for P16), `PATCH /api/v1/sessions/:id/state` (WS `camera.state` broadcast), `sourceId` validation (`404`), and plain-object `PUT /api/v1/settings` check (`400`).
+- Added `@uvi/camera-interfaces` (`BrowserCameraAdapter` with injectable env, error mapping, single `OverconstrainedError` fallback, `devicechange`, `visibilitychange`, `switchDevice`, `reconnect`, and `TestVideoAdapter` strictly marked `REPLAY_ACTIVE`).
+- Upgraded `apps/web` to an interactive light-first Camera Studio with explicit permission preflight, device/resolution/FPS controls, synthetic MP4 replay (`/fixtures/synthetic_test_clip.mp4` badged `REPLAY · Not LIVE`), bounded `10 Hz` offscreen sampling metrics, `Stop All`, aspect/fullscreen toggles, and traversal-safe allowlist serving.
+- Verified end-to-end via `/opt/homebrew/bin/bun run verify` (`48/48` tests green across TS/Python/Figma).

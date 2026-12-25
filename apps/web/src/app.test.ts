@@ -1,21 +1,54 @@
 import { describe, expect, test } from 'bun:test';
 import { createWebShellServer } from './server';
 
-describe('@uvi/web (P02 shell)', () => {
-  test('serves light-first Studio shell HTML and CSS with zero fake LIVE state', async () => {
+describe('@uvi/web (P04 interactive Camera Studio)', () => {
+  test('serves allowlisted HTML, CSS, JS, and synthetic MP4 replay fixture with traversal protection', async () => {
     const srv = createWebShellServer(0);
     try {
-      const html = await fetch(`http://127.0.0.1:${srv.port}/`).then((r) => r.text());
+      const htmlRes = await fetch(`http://127.0.0.1:${srv.port}/`);
+      expect(htmlRes.status).toBe(200);
+      expect(htmlRes.headers.get('content-type')).toContain('text/html');
+      const html = await htmlRes.text();
+
+      // Privacy & preflight honesty
       expect(html).toContain('Raw Video Not Saved by Default');
+      expect(html).toContain('Camera Access Requires Your Explicit Action');
       expect(html).toContain('Runtime Offline');
+      expect(html).toContain('Stop All');
+      expect(html).toContain('Load Test Replay Clip');
+      expect(html).toContain('IDLE · Camera Off');
+
+      // Never fake LIVE on initial load or include prohibited copy
       expect(html).not.toMatch(/>\s*LIVE\s*</);
+      expect(html).not.toMatch(/Welcome Back|Prank Mode|emotion detection|face recognition|99% accuracy/i);
 
-      const css = await fetch(`http://127.0.0.1:${srv.port}/styles.css`);
-      expect(css.status).toBe(200);
-      expect(await css.text()).toContain('#147D73');
+      const cssRes = await fetch(`http://127.0.0.1:${srv.port}/styles.css`);
+      expect(cssRes.status).toBe(200);
+      expect(cssRes.headers.get('content-type')).toContain('text/css');
+      const css = await cssRes.text();
+      expect(css).toContain('#147D73');
+      expect(css).toContain('#15231F');
+      expect(css).toContain('#F4F6F2');
 
-      const missing = await fetch(`http://127.0.0.1:${srv.port}/../server.ts`);
-      expect(missing.status).toBe(404);
+      const jsRes = await fetch(`http://127.0.0.1:${srv.port}/studio.js`);
+      expect(jsRes.status).toBe(200);
+      expect(jsRes.headers.get('content-type')).toContain('javascript');
+      const js = await jsRes.text();
+      expect(js).toContain('REPLAY · Not LIVE');
+      expect(js).toContain('visibilitychange');
+      expect(js).toContain('beforeunload');
+
+      const mp4Res = await fetch(`http://127.0.0.1:${srv.port}/fixtures/synthetic_test_clip.mp4`);
+      expect(mp4Res.status).toBe(200);
+      expect(mp4Res.headers.get('content-type')).toBe('video/mp4');
+      const buf = await mp4Res.arrayBuffer();
+      expect(buf.byteLength).toBeGreaterThan(10_000);
+
+      // Path traversal & non-allowlisted paths must 404
+      for (const bad of ['/../server.ts', '/fixtures/../server.ts', '/package.json', '/secret']) {
+        const res = await fetch(`http://127.0.0.1:${srv.port}${bad}`);
+        expect(res.status).toBe(404);
+      }
     } finally {
       srv.stop(true);
     }

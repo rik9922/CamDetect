@@ -3,68 +3,231 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Universal Visual Intelligence — Studio Shell (P03)</title>
+  <title>Universal Visual Intelligence — Live Camera Studio (P04)</title>
   <link rel="stylesheet" href="/styles.css" />
 </head>
 <body>
-  <aside>
+  <aside class="sidebar">
     <div>
-      <h1>UVI Studio</h1>
-      <p>Local Visual Intelligence · P03 Shell</p>
-      <nav aria-label="Primary">
-        <div class="active">Overview (Health Shell)</div>
-        <div class="disabled">Live Studio (Planned P04)</div>
-        <div class="disabled">Cameras (Planned P04)</div>
-        <div class="disabled">Modules (Planned P06–P11)</div>
-        <div class="disabled">Events &amp; Timeline (Planned P12)</div>
-        <div class="disabled">AI Companion (Planned P13)</div>
-        <div class="disabled">Multi-Camera (Phase-gated P16)</div>
-      </nav>
-    </div>
-    <p>127.0.0.1 loopback · Zero cloud<br />UVI v0.1.0 (P03 control plane)</p>
-  </aside>
-  <main>
-    <header>
-      <strong>Overview — Runtime Status Shell</strong>
-      <div style="display:flex;gap:10px;align-items:center;">
-        <span class="pill">Raw Video Not Saved by Default</span>
-        <span id="runtimePill" class="pill offline">Runtime Offline</span>
-      </div>
-    </header>
-    <section class="content">
-      <div class="card">
-        <h2>Honest Runtime Health (No Fake Metrics)</h2>
-        <p id="statusDetail">Checking local loopback gateway at <code>http://127.0.0.1:4310/api/v1/health</code>…</p>
-        <div class="grid" id="capabilitiesGrid">
-          <div class="tile"><strong>Camera Studio</strong><span>Disabled — scheduled P04</span></div>
-          <div class="tile"><strong>Vision Worker</strong><span>Not running — scheduled P06</span></div>
-          <div class="tile"><strong>Local AI Companion</strong><span>Optional — scheduled P13</span></div>
-          <div class="tile"><strong>Multi-Camera / RTSP</strong><span>Phase-gated — scheduled P16</span></div>
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">UV</div>
+        <div>
+          <h1>UVI Studio</h1>
+          <p>Observe. Understand. Interact.</p>
         </div>
       </div>
-      <div class="card">
-        <h2>Privacy &amp; Product Guarantees</h2>
-        <p>No facial identity recognition, no emotion or intent inference, no silent camera activation, no raw video saved by default, and no paid cloud APIs.</p>
+
+      <div class="nav-group-label">Core Studio</div>
+      <nav aria-label="Primary">
+        <span class="nav-item active" aria-current="page">
+          <span>Live Studio</span>
+          <span class="nav-tag">P04</span>
+        </span>
+        <span class="nav-item disabled">
+          <span>Overview</span>
+          <span class="nav-tag">P05</span>
+        </span>
+        <span class="nav-item disabled">
+          <span>Intelligence</span>
+          <span class="nav-tag">P06–P11</span>
+        </span>
+        <span class="nav-item disabled">
+          <span>Events &amp; Timeline</span>
+          <span class="nav-tag">P12</span>
+        </span>
+        <span class="nav-item disabled">
+          <span>AI Companion</span>
+          <span class="nav-tag">P13</span>
+        </span>
+      </nav>
+
+      <div class="nav-group-label">Operations</div>
+      <nav aria-label="Operations">
+        <span class="nav-item disabled">
+          <span>Experiences</span>
+          <span class="nav-tag">P14</span>
+        </span>
+        <span class="nav-item disabled">
+          <span>Automations</span>
+          <span class="nav-tag">P14</span>
+        </span>
+        <span class="nav-item disabled">
+          <span>Analytics</span>
+          <span class="nav-tag">P15</span>
+        </span>
+        <span class="nav-item disabled">
+          <span>Multi-Camera</span>
+          <span class="nav-tag">P16</span>
+        </span>
+      </nav>
+    </div>
+
+    <div class="sidebar-footer">
+      <div class="runtime-chip">
+        <span id="sidebarRuntimeDot" class="dot"></span>
+        <span id="sidebarRuntimeText">Checking local runtime…</span>
       </div>
-    </section>
-  </main>
-  <script>
-    (async () => {
-      const pill = document.getElementById('runtimePill');
-      const detail = document.getElementById('statusDetail');
-      try {
-        const res = await fetch('http://127.0.0.1:4310/api/v1/health');
-        if (!res.ok) throw new Error('HTTP ' + res.status);
-        const h = await res.json();
-        pill.className = 'pill';
-        pill.textContent = 'Gateway Ready · Loopback';
-        detail.textContent = 'Contract v' + h.contractVersion + ' · bind ' + h.bindAddress + ' · vision worker healthy: ' + h.visionWorkerHealthy + ' · rawVideoStored: ' + h.rawVideoStored;
-      } catch (err) {
-        pill.className = 'pill offline';
-        pill.textContent = 'Runtime Offline';
-        detail.textContent = 'Local runtime is not running at http://127.0.0.1:4310. Start it with: bun run start:runtime';
-      }
-    })();
-  </script>
+      <div>127.0.0.1 loopback · Zero cloud<br />UVI v0.1.0 · P04 Camera Studio</div>
+    </div>
+  </aside>
+
+  <div class="main-shell">
+    <header class="topbar">
+      <div class="topbar-title">
+        <strong>Live Camera Studio</strong>
+        <span>Explicit permission · Local-first capture · Raw media never stored by default</span>
+      </div>
+      <div class="topbar-actions">
+        <span class="pill pill-privacy">Raw Video Not Saved by Default</span>
+        <span id="runtimePill" class="pill pill-offline">Runtime Offline</span>
+        <button id="stopAllBtn" type="button" class="btn-danger" title="Immediately release all active camera tracks and stop replay">
+          Stop All
+        </button>
+      </div>
+    </header>
+
+    <main class="workspace">
+      <!-- Primary Stage Column -->
+      <section class="card stage-card" aria-label="Camera Stage">
+        <div class="stage-toolbar">
+          <div class="stage-toolbar-left">
+            <span id="stageStateBadge" class="pill pill-idle">
+              <span id="stageStateDot" class="dot"></span>
+              <span id="stageStateLabel">IDLE · Camera Off</span>
+            </span>
+            <span id="sourceLabelChip" class="pill pill-idle">No source active</span>
+          </div>
+          <div class="stage-toolbar-right">
+            <button id="aspectBtn" type="button" class="btn-ghost" aria-pressed="false">Aspect: Contain</button>
+            <button id="fullscreenBtn" type="button" class="btn-ghost">Fullscreen</button>
+          </div>
+        </div>
+
+        <div id="videoStage" class="video-stage">
+          <div class="stage-overlay-top">
+            <span id="stageOverlayBadge" class="stage-meta-chip">No Active Feed</span>
+            <span id="stageOverlayMetrics" class="stage-meta-chip">— × — · — FPS</span>
+          </div>
+
+          <video id="cameraVideo" playsinline muted></video>
+          <canvas id="samplingCanvas" class="hidden-canvas" width="320" height="180"></canvas>
+
+          <div class="stage-empty" id="stageEmpty">
+            <h3>Camera Access Requires Your Explicit Action</h3>
+            <p>
+              UVI never activates your webcam silently. Choose a camera or load the deterministic
+              synthetic replay clip below to test capture controls without a physical device.
+            </p>
+            <div class="empty-actions">
+              <button id="emptyStartBtn" type="button" class="btn-primary">Start Live Camera</button>
+              <button id="emptyReplayBtn" type="button">Load Test Replay Clip</button>
+            </div>
+          </div>
+        </div>
+
+        <div id="errorAlert" class="alert" role="alert" aria-live="polite">
+          <strong id="errorTitle">Camera Error</strong>
+          <span id="errorBody"></span>
+        </div>
+
+        <div class="controls-grid">
+          <div class="field">
+            <label for="deviceSelect">Camera Device</label>
+            <select id="deviceSelect">
+              <option value="">Default browser camera</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="resolutionSelect">Ideal Resolution</label>
+            <select id="resolutionSelect">
+              <option value="1280x720" selected>1280 × 720 (HD)</option>
+              <option value="1920x1080">1920 × 1080 (Full HD)</option>
+              <option value="640x480">640 × 480 (SD)</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="fpsSelect">Ideal Frame Rate</label>
+            <select id="fpsSelect">
+              <option value="30" selected>30 FPS</option>
+              <option value="15">15 FPS</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="action-bar">
+          <button id="startLiveBtn" type="button" class="btn-primary">Start Live Camera</button>
+          <button id="loadReplayBtn" type="button">Load Test Replay Clip</button>
+          <button id="refreshDevicesBtn" type="button" class="btn-ghost">Refresh Devices</button>
+          <button id="reconnectBtn" type="button" class="btn-ghost" disabled>Reconnect</button>
+          <button id="stopBtn" type="button" class="btn-danger" disabled>Stop Camera</button>
+        </div>
+      </section>
+
+      <!-- Side Telemetry & Preflight Column -->
+      <aside class="side-stack" aria-label="Session Telemetry and Privacy">
+        <section class="card">
+          <div class="card-header">
+            <h2>Live Capture Metrics</h2>
+            <span class="pill pill-idle">Measured</span>
+          </div>
+          <p class="subtle">Values show <code>—</code> when idle. Analysis sampling runs off-screen at max 10 Hz.</p>
+          <div class="metrics-grid" style="margin-top: 12px;">
+            <div class="metric">
+              <span>Resolution</span>
+              <strong id="metricRes">—</strong>
+            </div>
+            <div class="metric">
+              <span>Negotiated FPS</span>
+              <strong id="metricNegFps">—</strong>
+            </div>
+            <div class="metric">
+              <span>Measured Sample FPS</span>
+              <strong id="metricSampleFps">—</strong>
+            </div>
+            <div class="metric">
+              <span>Sample Latency</span>
+              <strong id="metricLatency">—</strong>
+            </div>
+            <div class="metric">
+              <span>Sampled Frames</span>
+              <strong id="metricFrames">0</strong>
+            </div>
+            <div class="metric">
+              <span>Source Type</span>
+              <strong id="metricSourceType">—</strong>
+            </div>
+          </div>
+        </section>
+
+        <section class="card">
+          <div class="card-header">
+            <h2>Permission Preflight</h2>
+            <span class="pill pill-privacy">Local Only</span>
+          </div>
+          <ul class="preflight-list">
+            <li>No silent activation — camera opens only after clicking <strong>Start Live Camera</strong>.</li>
+            <li>All video stays in browser memory; raw frames are not recorded or sent to any cloud API.</li>
+            <li>Tracks automatically release when the tab hides, closes, or when you click <strong>Stop All</strong>.</li>
+            <li>Test replay clips are always clearly labelled <strong>REPLAY · Not LIVE</strong>.</li>
+          </ul>
+          <p class="footer-note" style="margin-top: 10px;" id="runtimeDetail">
+            Checking local loopback gateway at <code>http://127.0.0.1:4310/api/v1/health</code>…
+          </p>
+        </section>
+
+        <section class="card">
+          <div class="card-header">
+            <h2>Lifecycle Log</h2>
+            <button id="clearLogBtn" type="button" class="btn-ghost" style="padding: 4px 8px; font-size: 11px;">Clear</button>
+          </div>
+          <ul id="lifecycleLog" class="log-list">
+            <li><span>Studio initialized (IDLE, no active stream).</span><span class="log-time">boot</span></li>
+          </ul>
+        </section>
+      </aside>
+    </main>
+  </div>
+
+  <script src="/studio.js"></script>
 </body>
 </html>
