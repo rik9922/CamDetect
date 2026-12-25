@@ -1,0 +1,14 @@
+{
+  "name": "@uvi/hands-gestures",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "scripts": {
+    "test": "bun test"
+  },
+  "dependencies": {
+    "@uvi/contracts": "workspace:*"
+  }
+}

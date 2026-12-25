@@ -1,33 +1,35 @@
-Current phase: P07
+Current phase: P08
 Phase status: PASS
-Previous phases: Stage 1 figma-plugin reverification (PASS — mock-verified), P00 (BLOCKED on live webcam/mediapipe/Ollama VLM; .venv decode + ORT CoreML measured), P01 (PASS), P02 (PASS — CI 51773810864), P03 (PASS — CI 51774163223), P04 (PASS — CI 51774722436), P05 (PASS), P06 (PASS)
+Previous phases: Stage 1 figma-plugin reverification (PASS — mock-verified), P00 (BLOCKED on live webcam/mediapipe/Ollama VLM; .venv decode + ORT CoreML measured), P01 (PASS), P02 (PASS — CI 51773810864), P03 (PASS — CI 51774163223), P04 (PASS — CI 51774722436), P05 (PASS — CI 51775338705), P06 (PASS), P07 (PASS)
 Implemented:
-- `@uvi/contracts`: `TrajectoryPoint`, `ActiveTrackSnapshot`, `validateTrajectoryPoint()`.
-- `@uvi/tracker`: `AnonymousSessionTracker` (single-session IoU + constant-velocity prediction, `Person 01`/`Object 01` labels, bounded trajectory ring, prohibited-label drop, hard `endSession()` expiry).
-- Python tracker parity (`engines/vision/uvi_vision/tracker.py`, pure stdlib): mirrored `AnonymousSessionTracker`, updated `health.py` to `P07`, added worker `track_step` & `track_end_session` IPC commands.
-- Local runtime: `TrackedEntityRow`, `upsertTrackedEntity`, `listSessionTracks`, `expireSessionTracks`, automatic expiry on terminal `updateSessionState()` & `stopAllSessions()`, `GET`/`POST /api/v1/sessions/:id/tracks` (enforcing `validateTemporaryTrack`, WS `track.updated`), `workerStatus` on `/api/v1/detections/status`.
-- Camera Studio UI (`apps/web`): `#toggleTrajectoryOverlay`, Trajectory swatch (`#9CCB48`), safe SVG `renderTracks()` with anonymous-label regex guard, cleared on Stop/Stop All/hide.
+- P07 bugfix: scoped SVG layer clearing (`[data-layer="detection"]`) in `apps/web/src/studio.js` so re-rendering detections never wipes track or hand overlays.
+- `@uvi/contracts`: `GestureLabel`, `GestureConfig`, `ExtendedFingers`, `HandGestureObservation`, and `validateHandLandmarks()`.
+- `@uvi/hands-gestures`: scale-invariant 21-point `analyzeHandGeometry()`, `HAND_CONNECTIONS`, `clampGestureConfig()`, and `GestureTemporalSmoother` (debounce + cooldown + live config).
+- Python hands parity (`engines/vision/uvi_vision/hands.py`, pure stdlib): mirrored analyzer & smoother, updated `health.py` to `P08`, added worker `hand_analyze` & `hand_reset` IPC commands.
+- Local runtime: seeded `hands-gestures` module in SQLite, `hand_analyze`/`hand_reset` IPC in `VisionWorkerSupervisor`, auth-protected `POST /api/v1/gestures/evaluate` (`400` on invalid landmarks/raw media), `phase: 'P08'`.
+- Camera Studio UI (`apps/web`): `#toggleHandOverlay`, Hand swatch, safe SVG `renderHands()` drawing 21 joints/edges and observable finger-count/gesture pill.
 Evidence:
-- /opt/homebrew/bin/bun install && /opt/homebrew/bin/bun install --frozen-lockfile --dry-run && /opt/homebrew/bin/bun run verify — exit 0
-  - lint: PASS (48 markdown files, 25 app/package source files)
-  - typecheck: PASS (strict tsc --noEmit across 8 packages/apps)
-  - test:ts: 49 pass, 0 fail (10,405 expect() calls across 12 files, 526ms)
-  - test:py (.venv): 12 pass, 0 fail (0.034s)
-  - test:py (stock Python 3.12): 11 ok, 1 skipped, 0 fail (0.012s)
-  - test:figma: 13 pass, 0 fail (35,284 expect() calls, 421ms)
+- /opt/homebrew/bin/bun run verify && /opt/homebrew/bin/python3.12 -m unittest discover -s engines/vision/tests -p "test_*.py" -v — exit 0
+  - frozen-lockfile: PASS
+  - lint: PASS (49 markdown files, 28 app/package source files)
+  - typecheck: PASS (strict tsc --noEmit across 9 packages/apps)
+  - test:ts: 54 pass, 0 fail (10,458 expect() calls across 13 files)
+  - test:py (.venv): 15 pass, 0 fail (0.019s)
+  - test:py (stock Python 3.12): 14 ok, 1 skipped, 0 fail (0.013s)
+  - test:figma: 13 pass, 0 fail (35,284 expect() calls, 422ms)
 Files changed:
 - packages/contracts/src/{index,contracts.test}.ts
-- packages/tracker/{package.json,tsconfig.json,src/{iou-tracker,index,tracker.test}.ts}
-- engines/vision/{uvi_vision/{tracker,health,worker}.py,tests/{test_tracker,test_health,test_worker}.py}
-- apps/local-runtime/src/{db,db.test,worker-supervisor,worker-supervisor.test,server,server.test}.ts
+- packages/hands-gestures/{package.json,tsconfig.json,src/{geometry,smoother,index,hands-gestures.test}.ts}
+- engines/vision/{uvi_vision/{hands,health,worker}.py,tests/{test_hands,test_health,test_worker}.py}
+- apps/local-runtime/{package.json,src/{db,db.test,worker-supervisor,worker-supervisor.test,server,server.test}.ts}
 - apps/web/src/{index.html,styles.css,studio.js,app.test.ts}
 - package.json, bun.lock
-- docs/phases/P07_REPORT.md, docs/implementation/IMPLEMENTATION_STATUS.md, docs/product/REQUIREMENTS_TRACEABILITY.md, README.md, CHANGELOG.md
+- docs/phases/P08_REPORT.md, docs/implementation/IMPLEMENTATION_STATUS.md, docs/product/REQUIREMENTS_TRACEABILITY.md, README.md, CHANGELOG.md
 Performance measurements:
-- Full `bun run verify` (lint + 8 strict `tsc` + 74 tests) green in ~1.1s wall time.
-- Python `.venv` vision test suite (12 tests): `0.034s`; stock Python `3.12`: `0.012s`.
+- Full `bun run verify` (lint + 9 strict `tsc` + 82 tests) green in ~1.2s wall time.
+- Python `.venv` vision test suite (15 tests): `0.019s`; stock Python `3.12`: `0.013s`.
 Known issues:
-- High (for live detections) — No pretrained detection/landmark checkpoint is approved yet (`UNDER_EVALUATION`)
+- High (for live detections/landmarks) — No pretrained detection or hand-landmarker checkpoint is approved yet (`UNDER_EVALUATION`)
 - High (for optional AI) — POC C Ollama daemon stopped & no VLM pulled (`127.0.0.1:11434`)
 - Medium — Physical webcam check & 30-min live browser endurance soak remain manual
 - Medium — Homebrew `/opt/homebrew/bin/node` broken (`libllhttp.9.4.dylib`); scripts/CI use `bun --bun x tsc`
@@ -35,6 +37,6 @@ Known issues:
 Licence/privacy/security blockers:
 - No pretrained model checkpoint is approved yet; runtime refuses unapproved or hash-mismatched weights.
 Next phase prerequisites:
-- P07 automated engineering gate satisfied; ready for **P08 — Hands, Finger Counting & Gesture Intelligence**.
+- P08 automated engineering gate satisfied; ready for **P09 — Body Pose & Observable Posture Engine**.
 Next exact action:
-- Proceed to **P08 — Hands, Finger Counting & Gesture Intelligence (`DET-002` / `GST-001` / `GST-002`)**.
+- Proceed to **P09 — Body Pose & Observable Posture Engine (`DET-003` / `POS-001`)**.

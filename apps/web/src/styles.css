@@ -600,6 +600,14 @@ select:focus-visible {
   background: var(--lime);
 }
 
+.legend-swatch.hand {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  border: none;
+  background: var(--teal);
+}
+
 .field {
   display: grid;
   gap: 4px;

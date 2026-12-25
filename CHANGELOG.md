@@ -67,3 +67,11 @@ All notable changes to Universal Visual Intelligence (UVI) are documented here.
 - Added SQLite `tracked_entities` CRUD with automatic expiry on terminal `updateSessionState()` and `stopAllSessions()`, validated `GET`/`POST /api/v1/sessions/:id/tracks` (rejecting biometrics/real names with `400`), and `workerStatus` on `/api/v1/detections/status`.
 - Upgraded `apps/web` Camera Studio with `#toggleTrajectoryOverlay`, Trajectory swatch (`#9CCB48`), and safe SVG `renderTracks()`.
 - Verified end-to-end via `/opt/homebrew/bin/bun install --frozen-lockfile --dry-run && /opt/homebrew/bin/bun run verify` (`74/74` tests green) plus stock Python `3.12` stdlib check (`11 ok, 1 skipped`).
+
+### Added — P08 (P07 SVG Layer Fix, `@uvi/hands-gestures`, Python Parity & Studio Hand Skeleton Overlay)
+- Fixed P07 Studio bug where `renderDetections()` wiped `[data-layer="track"]` elements; all SVG layers now isolate via `data-layer`.
+- Added `GestureLabel`, `GestureConfig`, `ExtendedFingers`, `HandGestureObservation`, and `validateHandLandmarks()` to `@uvi/contracts`.
+- Created `@uvi/hands-gestures` with scale-invariant 21-point `analyzeHandGeometry()`, `HAND_CONNECTIONS`, and `GestureTemporalSmoother` (debounce + cooldown + clamped live config).
+- Added pure-stdlib Python parity (`engines/vision/uvi_vision/hands.py`), updated `health.py` to `P08`, and added worker `hand_analyze` & `hand_reset` IPC commands.
+- Seeded `hands-gestures` module in SQLite, added `POST /api/v1/gestures/evaluate` (`400` on invalid landmarks/raw media), and added `#toggleHandOverlay` + safe SVG `renderHands()` in `apps/web`.
+- Verified end-to-end via `/opt/homebrew/bin/bun run verify` (`82/82` tests green) plus stock Python `3.12` stdlib check (`14 ok, 1 skipped`).

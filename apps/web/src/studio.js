@@ -73,6 +73,7 @@
     togglePersonOverlay: document.getElementById('togglePersonOverlay'),
     toggleObjectOverlay: document.getElementById('toggleObjectOverlay'),
     toggleTrajectoryOverlay: document.getElementById('toggleTrajectoryOverlay'),
+    toggleHandOverlay: document.getElementById('toggleHandOverlay'),
     confidenceSlider: document.getElementById('confidenceSlider'),
     confidenceValue: document.getElementById('confidenceValue'),
   };
@@ -344,13 +345,71 @@
 
   let lastDetections = [];
   let lastTracks = [];
+  let lastHands = [];
+
+  const HAND_CONNECTIONS = [
+    [0, 1], [1, 2], [2, 3], [3, 4],
+    [0, 5], [5, 6], [6, 7], [7, 8],
+    [5, 9], [9, 10], [10, 11], [11, 12],
+    [9, 13], [13, 14], [14, 15], [15, 16],
+    [13, 17], [17, 18], [18, 19], [19, 20],
+    [0, 17],
+  ];
 
   function clearDetectionOverlay() {
     lastDetections = [];
     lastTracks = [];
+    lastHands = [];
     if (!els.detectionOverlay) return;
     while (els.detectionOverlay.firstChild) {
       els.detectionOverlay.removeChild(els.detectionOverlay.firstChild);
+    }
+  }
+
+  function renderHands(hands) {
+    if (!els.detectionOverlay) return;
+    lastHands = Array.isArray(hands) ? hands : [];
+    els.detectionOverlay.querySelectorAll('[data-layer="hand"]').forEach((el) => el.remove());
+    if (els.toggleHandOverlay && !els.toggleHandOverlay.checked) return;
+
+    for (const hand of lastHands) {
+      if (!hand || !Array.isArray(hand.landmarks) || hand.landmarks.length !== 21) continue;
+      for (const [a, b] of HAND_CONNECTIONS) {
+        const pa = hand.landmarks[a];
+        const pb = hand.landmarks[b];
+        if (!pa || !pb) continue;
+        const line = document.createElementNS(SVG_NS, 'line');
+        line.setAttribute('data-layer', 'hand');
+        line.setAttribute('x1', (Math.max(0, Math.min(1, pa.x)) * 1000).toFixed(1));
+        line.setAttribute('y1', (Math.max(0, Math.min(1, pa.y)) * 1000).toFixed(1));
+        line.setAttribute('x2', (Math.max(0, Math.min(1, pb.x)) * 1000).toFixed(1));
+        line.setAttribute('y2', (Math.max(0, Math.min(1, pb.y)) * 1000).toFixed(1));
+        line.setAttribute('stroke', '#147D73');
+        line.setAttribute('stroke-width', '2.5');
+        els.detectionOverlay.appendChild(line);
+      }
+      for (const pt of hand.landmarks) {
+        const dot = document.createElementNS(SVG_NS, 'circle');
+        dot.setAttribute('data-layer', 'hand');
+        dot.setAttribute('cx', (Math.max(0, Math.min(1, pt.x)) * 1000).toFixed(1));
+        dot.setAttribute('cy', (Math.max(0, Math.min(1, pt.y)) * 1000).toFixed(1));
+        dot.setAttribute('r', '4');
+        dot.setAttribute('fill', '#9CCB48');
+        els.detectionOverlay.appendChild(dot);
+      }
+      if (typeof hand.fingerCount === 'number' && hand.landmarks[0]) {
+        const wx = Math.max(0, Math.min(1, hand.landmarks[0].x)) * 1000;
+        const wy = Math.max(0, Math.min(1, hand.landmarks[0].y)) * 1000;
+        const tag = document.createElementNS(SVG_NS, 'text');
+        tag.setAttribute('data-layer', 'hand');
+        tag.setAttribute('x', wx.toFixed(1));
+        tag.setAttribute('y', Math.min(990, wy + 22).toFixed(1));
+        tag.setAttribute('fill', '#FFFFFF');
+        tag.setAttribute('font-size', '14');
+        tag.setAttribute('font-weight', '600');
+        tag.textContent = `${hand.fingerCount} fingers${hand.gesture ? ` · ${hand.gesture}` : ''}`;
+        els.detectionOverlay.appendChild(tag);
+      }
     }
   }
 
@@ -419,9 +478,8 @@
 
   function renderDetections(detections) {
     if (!els.detectionOverlay) return;
-    while (els.detectionOverlay.firstChild) {
-      els.detectionOverlay.removeChild(els.detectionOverlay.firstChild);
-    }
+    // Only clear detection layer so track and hand SVG layers remain intact
+    els.detectionOverlay.querySelectorAll('[data-layer="detection"]').forEach((el) => el.remove());
     lastDetections = Array.isArray(detections) ? detections : [];
     const showPerson = els.togglePersonOverlay ? els.togglePersonOverlay.checked : true;
     const showObjects = els.toggleObjectOverlay ? els.toggleObjectOverlay.checked : true;
@@ -441,6 +499,7 @@
       const stroke = cls === 'person' ? '#147D73' : '#5C8DB8';
 
       const rect = document.createElementNS(SVG_NS, 'rect');
+      rect.setAttribute('data-layer', 'detection');
       rect.setAttribute('x', x.toFixed(1));
       rect.setAttribute('y', y.toFixed(1));
       rect.setAttribute('width', w.toFixed(1));
@@ -452,6 +511,7 @@
       els.detectionOverlay.appendChild(rect);
 
       const label = document.createElementNS(SVG_NS, 'text');
+      label.setAttribute('data-layer', 'detection');
       label.setAttribute('x', (x + 6).toFixed(1));
       label.setAttribute('y', Math.max(18, y - 6).toFixed(1));
       label.setAttribute('fill', '#FFFFFF');
@@ -716,6 +776,7 @@
   els.togglePersonOverlay.addEventListener('change', () => renderDetections(lastDetections));
   els.toggleObjectOverlay.addEventListener('change', () => renderDetections(lastDetections));
   els.toggleTrajectoryOverlay.addEventListener('change', () => renderTracks(lastTracks));
+  els.toggleHandOverlay.addEventListener('change', () => renderHands(lastHands));
   els.confidenceSlider.addEventListener('input', () => {
     els.confidenceValue.textContent = Number(els.confidenceSlider.value).toFixed(2);
     renderDetections(lastDetections);

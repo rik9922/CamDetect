@@ -13,7 +13,7 @@ describe('@uvi/local-runtime (P03 control plane & security)', () => {
       expect(res.headers.get('access-control-allow-origin')).toBe('http://127.0.0.1:4174');
       const data = (await res.json()) as Record<string, unknown>;
       expect(data.contractVersion).toBe(CONTRACT_VERSION);
-      expect(data.phase).toBe('P07');
+      expect(data.phase).toBe('P08');
       expect(data.bindAddress).toBe('127.0.0.1');
       expect(data.rawVideoStored).toBe(false);
 
@@ -316,11 +316,11 @@ describe('@uvi/local-runtime (P03 control plane & security)', () => {
       const detRes = await fetch(`http://127.0.0.1:${h.port}/api/v1/detections/status`);
       expect(detRes.status).toBe(200);
       const det = (await detRes.json()) as any;
-      expect(det.phase).toBe('P07');
+      expect(det.phase).toBe('P08');
       expect(det.status).toBe('MODEL_UNAVAILABLE');
       expect(det.modelLoaded).toBe(false);
       expect(det.approvedModelsCount).toBe(0);
-      expect(det.modules.length).toBe(2);
+      expect(det.modules.length).toBe(3);
 
       // Auth & validation checks
       const unauth = await fetch(`http://127.0.0.1:${h.port}/api/v1/modules/human-detection`, {
@@ -466,6 +466,58 @@ describe('@uvi/local-runtime (P03 control plane & security)', () => {
       await new Promise((r) => setTimeout(r, 25));
       ws.close();
       expect(wsMsgs.some((m) => m.type === 'track.updated' && m.payload.track.temp_label === 'Person 01')).toBe(true);
+    } finally {
+      await h.stop();
+    }
+  });
+
+  test('P08: configures hands-gestures module and evaluates 21-point hand gestures safely', async () => {
+    const h = createLocalRuntimeServer({ portOverride: 0 });
+    const headers = { 'x-uvi-token': h.pairingToken, 'content-type': 'application/json' };
+    try {
+      const modRes = await fetch(`http://127.0.0.1:${h.port}/api/v1/modules/hands-gestures`, {
+        method: 'PATCH',
+        headers,
+        body: JSON.stringify({ isEnabled: true, samplingFps: 15, threshold: 0.55 }),
+      });
+      expect(modRes.status).toBe(200);
+      expect(((await modRes.json()) as any).module.is_enabled).toBe(1);
+
+      // Build open-palm 21-point hand
+      const lm = Array.from({ length: 21 }, () => ({ x: 0.5, y: 0.65, z: 0 }));
+      lm[1] = { x: 0.44, y: 0.61, z: 0 }; lm[2] = { x: 0.39, y: 0.55, z: 0 };
+      lm[3] = { x: 0.35, y: 0.49, z: 0 }; lm[4] = { x: 0.31, y: 0.43, z: 0 };
+      [0.43, 0.48, 0.53, 0.58].forEach((mx, fi) => {
+        const base = 5 + fi * 4;
+        lm[base] = { x: mx, y: 0.51, z: 0 };
+        lm[base + 1] = { x: mx, y: 0.43, z: 0 };
+        lm[base + 2] = { x: mx, y: 0.37, z: 0 };
+        lm[base + 3] = { x: mx, y: 0.31, z: 0 };
+      });
+
+      const okEval = await fetch(`http://127.0.0.1:${h.port}/api/v1/gestures/evaluate`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ hand: { handedness: 'Right', landmarks: lm } }),
+      });
+      expect(okEval.status).toBe(200);
+      const obs = ((await okEval.json()) as any).observation;
+      expect(obs.fingerCount).toBe(5);
+      expect(obs.gesture).toBe('open_palm');
+
+      const badCount = await fetch(`http://127.0.0.1:${h.port}/api/v1/gestures/evaluate`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ hand: { handedness: 'Right', landmarks: lm.slice(0, 5) } }),
+      });
+      expect(badCount.status).toBe(400);
+
+      const badMedia = await fetch(`http://127.0.0.1:${h.port}/api/v1/gestures/evaluate`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ hand: { handedness: 'Right', landmarks: lm, imageBase64: 'AAAA' } }),
+      });
+      expect(badMedia.status).toBe(400);
     } finally {
       await h.stop();
     }

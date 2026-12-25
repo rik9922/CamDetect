@@ -64,6 +64,15 @@ describe('VisionWorkerSupervisor (P03 bounded IPC)', () => {
       const tEnd = await sup.sendCommand('track_end_session', 3000, { sessionId: 'ipc-trk-1' });
       expect(tEnd.expiredCount).toBe(1);
 
+      const pts = Array.from({ length: 21 }, () => ({ x: 0.5, y: 0.5, z: 0 }));
+      const handRes = await sup.sendCommand('hand_analyze', 3000, {
+        hand: { handedness: 'Left', landmarks: pts },
+        nowMs: 250,
+      });
+      expect(handRes.handedness).toBe('Left');
+      const resetRes = await sup.sendCommand('hand_reset');
+      expect(resetRes.status).toBe('reset');
+
       await expect(
         sup.sendCommand('analyze_meta', 3000, {
           nested: { imageBase64: 'AAAA' },

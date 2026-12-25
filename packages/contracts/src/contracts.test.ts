@@ -5,6 +5,7 @@ import {
   validateAutomationRule,
   validateFrameMetadata,
   validateGroundedCommentary,
+  validateHandLandmarks,
   validateModelManifest,
   validateTemporaryTrack,
   validateTrajectoryPoint,
@@ -172,5 +173,18 @@ describe('@uvi/contracts v1.0.0', () => {
     expect(
       validateTrajectoryPoint({ frameId: 0, x: 1.2, y: -0.1, monotonicMs: -5 }).ok
     ).toBe(false);
+  });
+
+  test('validates 21-point HandLandmarks and rejects raw media (DET-002/FRM-004)', () => {
+    const okPts = Array.from({ length: 21 }, (_, i) => ({ x: 0.2 + i * 0.01, y: 0.5, z: 0 }));
+    expect(validateHandLandmarks({ handedness: 'Right', landmarks: okPts }).ok).toBe(true);
+    expect(validateHandLandmarks({ handedness: 'Right', landmarks: okPts.slice(0, 10) }).ok).toBe(false);
+    expect(validateHandLandmarks({ handedness: 'Center', landmarks: okPts }).ok).toBe(false);
+    expect(
+      validateHandLandmarks({ handedness: 'Left', landmarks: okPts, imageBase64: 'AAAA' }).ok
+    ).toBe(false);
+    const oob = [...okPts];
+    oob[0] = { x: 1.5, y: 0.5, z: 0 };
+    expect(validateHandLandmarks({ handedness: 'Left', landmarks: oob }).ok).toBe(false);
   });
 });

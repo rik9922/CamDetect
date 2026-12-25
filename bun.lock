@@ -14,6 +14,7 @@
       "version": "0.1.0",
       "dependencies": {
         "@uvi/contracts": "workspace:*",
+        "@uvi/hands-gestures": "workspace:*",
         "@uvi/utilities": "workspace:*",
       },
     },
@@ -34,6 +35,13 @@
     },
     "packages/frame-pipeline": {
       "name": "@uvi/frame-pipeline",
+      "version": "1.0.0",
+      "dependencies": {
+        "@uvi/contracts": "workspace:*",
+      },
+    },
+    "packages/hands-gestures": {
+      "name": "@uvi/hands-gestures",
       "version": "1.0.0",
       "dependencies": {
         "@uvi/contracts": "workspace:*",
@@ -111,6 +119,8 @@
     "@uvi/contracts": ["@uvi/contracts@workspace:packages/contracts"],
 
     "@uvi/frame-pipeline": ["@uvi/frame-pipeline@workspace:packages/frame-pipeline"],
+
+    "@uvi/hands-gestures": ["@uvi/hands-gestures@workspace:packages/hands-gestures"],
 
     "@uvi/local-runtime": ["@uvi/local-runtime@workspace:apps/local-runtime"],
 

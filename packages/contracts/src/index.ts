@@ -67,6 +67,43 @@ export interface HandLandmarks {
   fingerCount?: number;
 }
 
+export type GestureLabel =
+  | 'open_palm'
+  | 'closed_fist'
+  | 'thumbs_up'
+  | 'pointing_up'
+  | 'victory_peace'
+  | 'three_fingers'
+  | 'four_fingers'
+  | 'ok_pinch'
+  | 'unknown';
+
+export interface GestureConfig {
+  extensionRatio: number;
+  pinchDistanceNorm: number;
+  debounceFrames: number;
+  cooldownMs: number;
+}
+
+export interface ExtendedFingers {
+  thumb: boolean;
+  index: boolean;
+  middle: boolean;
+  ring: boolean;
+  pinky: boolean;
+}
+
+export interface HandGestureObservation {
+  handedness: 'Left' | 'Right' | 'Unknown';
+  fingerCount: number;
+  extendedFingers: ExtendedFingers;
+  gesture: GestureLabel;
+  observableSummary: string;
+  confidence: number;
+  stabilized: boolean;
+  holdFrames: number;
+}
+
 export interface PoseKeypoint {
   name: string;
   x: number;
@@ -445,5 +482,38 @@ export function validateTrajectoryPoint(input: unknown): ValidationResult {
   if (typeof p.monotonicMs !== 'number' || !Number.isFinite(p.monotonicMs) || p.monotonicMs < 0) {
     errors.push('monotonicMs must be a finite non-negative number');
   }
+  return { ok: errors.length === 0, errors };
+}
+
+export function validateHandLandmarks(input: unknown): ValidationResult {
+  const errors: string[] = [];
+  if (!input || typeof input !== 'object' || Array.isArray(input)) {
+    return { ok: false, errors: ['HandLandmarks must be a plain object'] };
+  }
+  const h = input as Record<string, unknown>;
+  if (h.handedness !== 'Left' && h.handedness !== 'Right' && h.handedness !== 'Unknown') {
+    errors.push('handedness must be Left, Right, or Unknown');
+  }
+  if (!Array.isArray(h.landmarks) || h.landmarks.length !== 21) {
+    errors.push('landmarks must be an array of exactly 21 points');
+  } else {
+    h.landmarks.forEach((pt, idx) => {
+      if (!pt || typeof pt !== 'object' || Array.isArray(pt)) {
+        errors.push(`landmarks[${idx}] must be an object`);
+        return;
+      }
+      const p = pt as Record<string, unknown>;
+      if (typeof p.x !== 'number' || !Number.isFinite(p.x) || p.x < 0 || p.x > 1) {
+        errors.push(`landmarks[${idx}].x must be finite in [0, 1]`);
+      }
+      if (typeof p.y !== 'number' || !Number.isFinite(p.y) || p.y < 0 || p.y > 1) {
+        errors.push(`landmarks[${idx}].y must be finite in [0, 1]`);
+      }
+      if (typeof p.z !== 'number' || !Number.isFinite(p.z)) {
+        errors.push(`landmarks[${idx}].z must be finite`);
+      }
+    });
+  }
+  scanForbiddenWsValues(h, errors, 'handLandmarks');
   return { ok: errors.length === 0, errors };
 }

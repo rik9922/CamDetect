@@ -166,7 +166,7 @@ export class VisionWorkerSupervisor {
   }
 
   async sendCommand(
-    cmd: 'ping' | 'capabilities' | 'shutdown' | 'analyze_meta' | 'detect_status' | 'track_step' | 'track_end_session',
+    cmd: 'ping' | 'capabilities' | 'shutdown' | 'analyze_meta' | 'detect_status' | 'track_step' | 'track_end_session' | 'hand_analyze' | 'hand_reset',
     timeoutMs = 3000,
     payload?: Record<string, unknown>
   ): Promise<Record<string, unknown>> {

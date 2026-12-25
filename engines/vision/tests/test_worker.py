@@ -135,6 +135,21 @@ class TestVisionWorker(unittest.TestCase):
         self.assertTrue(end_r["ok"])
         self.assertEqual(end_r["result"]["expiredCount"], 1)
 
+    def test_hand_analyze_and_reset(self) -> None:
+        pts = [{"x": 0.5, "y": 0.5, "z": 0.0} for _ in range(21)]
+        bad, _ = handle_message({"id": "12", "cmd": "hand_analyze", "payload": {"hand": {"handedness": "Right", "landmarks": pts[:5]}}})
+        self.assertFalse(bad["ok"])
+
+        ok, _ = handle_message(
+            {"id": "13", "cmd": "hand_analyze", "payload": {"hand": {"handedness": "Right", "landmarks": pts}, "nowMs": 100.0}}
+        )
+        self.assertTrue(ok["ok"])
+        self.assertEqual(ok["result"]["handedness"], "Right")
+
+        rst, _ = handle_message({"id": "14", "cmd": "hand_reset"})
+        self.assertTrue(rst["ok"])
+        self.assertEqual(rst["result"]["status"], "reset")
+
 
 if __name__ == "__main__":
     unittest.main()

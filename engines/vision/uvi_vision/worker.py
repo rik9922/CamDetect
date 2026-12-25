@@ -8,11 +8,13 @@ import time
 from typing import Any, Dict, Optional, Tuple
 
 from uvi_vision.detector import OnnxObjectDetector
+from uvi_vision.hands import GestureTemporalSmoother
 from uvi_vision.health import get_vision_capabilities
 from uvi_vision.tracker import AnonymousSessionTracker
 
 _DETECTOR = OnnxObjectDetector()
 _TRACKERS: Dict[str, AnonymousSessionTracker] = {}
+_HAND_SMOOTHER = GestureTemporalSmoother()
 
 MAX_LINE_BYTES = 65_536
 FORBIDDEN_KEYS = {
@@ -126,6 +128,22 @@ def handle_message(msg: Dict[str, Any]) -> Tuple[Dict[str, Any], bool]:
         tracker = _TRACKERS.pop(sess_id, None)
         expired_count = len(tracker.end_session()) if tracker is not None else 0
         return ({"id": req_id, "ok": True, "result": {"sessionId": sess_id, "expiredCount": expired_count}}, False)
+    if cmd == "hand_analyze":
+        payload = msg.get("payload")
+        if not isinstance(payload, dict) or "hand" not in payload:
+            return ({"id": req_id, "ok": False, "error": "hand_analyze payload.hand is required."}, False)
+        now_ms = float(payload.get("nowMs", time.monotonic() * 1000.0))
+        cfg = payload.get("config")
+        if isinstance(cfg, dict):
+            _HAND_SMOOTHER.update_config(cfg)
+        try:
+            res = _HAND_SMOOTHER.update(payload["hand"], now_ms)
+            return ({"id": req_id, "ok": True, "result": res}, False)
+        except Exception as exc:
+            return ({"id": req_id, "ok": False, "error": str(exc)}, False)
+    if cmd == "hand_reset":
+        _HAND_SMOOTHER.reset()
+        return ({"id": req_id, "ok": True, "result": {"status": "reset"}}, False)
     if cmd == "analyze_meta":
         started = time.perf_counter()
         payload = msg.get("payload")

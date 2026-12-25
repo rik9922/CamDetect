@@ -169,6 +169,15 @@ export class UviDatabase {
                  'Detects selected common indoor/workspace objects; performance degrades under low light or heavy occlusion. Requires an approved local detection model.')`
       )
       .run();
+
+    this.db
+      .query(
+        `INSERT OR IGNORE INTO intelligence_modules
+         (id, name, category, model_version_id, is_enabled, sampling_fps, threshold, limitations)
+         VALUES ('hands-gestures', 'Hands & Gestures', 'hands', NULL, 0, 12, 0.5,
+                 'Extracts 21-point hand landmarks, finger count, and observable gestures; accuracy drops under fast motion blur or self-occlusion. Requires an approved local hand-landmarker model.')`
+      )
+      .run();
   }
 
   listCameras(): CameraSourceRow[] {

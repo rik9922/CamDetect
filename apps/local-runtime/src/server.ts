@@ -1,12 +1,15 @@
 import {
   CONTRACT_VERSION,
+  validateHandLandmarks,
   validateTemporaryTrack,
   validateWsEnvelope,
   type CameraAdapterType,
   type CameraSessionState,
+  type HandLandmarks,
   type RuntimeHealth,
   type WsEnvelope,
 } from '@uvi/contracts';
+import { analyzeHandGeometry } from '@uvi/hands-gestures';
 import { createLogger, isOriginAllowed, loadRuntimeConfig, type RuntimeConfig } from '@uvi/utilities';
 import { UviDatabase } from './db';
 import { ModelRegistry } from './model-registry';
@@ -133,7 +136,7 @@ export function createLocalRuntimeServer(opts: LocalRuntimeServerOptions = {}): 
     p95LatencyMs: number | null;
   } => ({
     contractVersion: CONTRACT_VERSION,
-    phase: 'P07',
+    phase: 'P08',
     activeProfile: db.getActiveProfile()?.id ?? 'balanced',
     overloaded: telemetry.overloaded,
     overloadReason: telemetry.overloadReason,
@@ -235,7 +238,7 @@ export function createLocalRuntimeServer(opts: LocalRuntimeServerOptions = {}): 
         return Response.json(
           {
             contractVersion: CONTRACT_VERSION,
-            phase: 'P07',
+            phase: 'P08',
             platform: process.platform,
             arch: process.arch,
             bunVersion: Bun.version,
@@ -592,7 +595,7 @@ export function createLocalRuntimeServer(opts: LocalRuntimeServerOptions = {}): 
         return Response.json(
           {
             contractVersion: CONTRACT_VERSION,
-            phase: 'P07',
+            phase: 'P08',
             status: approvedReady > 0 ? 'READY' : 'MODEL_UNAVAILABLE',
             modelLoaded: approvedReady > 0,
             approvedModelsCount: approvedReady,
@@ -605,6 +608,23 @@ export function createLocalRuntimeServer(opts: LocalRuntimeServerOptions = {}): 
           },
           { headers: corsHeaders }
         );
+      }
+
+      if (req.method === 'POST' && url.pathname === '/api/v1/gestures/evaluate') {
+        const deny = requireAuth();
+        if (deny) return deny;
+        const body = await readJsonBodyBounded(req);
+        if (!body.ok) return Response.json({ error: body.error }, { status: body.status, headers: corsHeaders });
+        if (!isPlainObject(body.data)) {
+          return Response.json({ error: 'Gesture evaluate payload must be a JSON object.' }, { status: 400, headers: corsHeaders });
+        }
+        const check = validateHandLandmarks(body.data.hand);
+        if (!check.ok) {
+          return Response.json({ error: check.errors.join('; ') }, { status: 400, headers: corsHeaders });
+        }
+        const configPatch = isPlainObject(body.data.config) ? body.data.config : undefined;
+        const observation = analyzeHandGeometry(body.data.hand as HandLandmarks, configPatch);
+        return Response.json({ observation }, { headers: corsHeaders });
       }
 
       if (req.method === 'GET' && url.pathname === '/api/v1/models') {
@@ -736,7 +756,7 @@ export function createLocalRuntimeServer(opts: LocalRuntimeServerOptions = {}): 
     },
   });
 
-  logger.info('Local runtime listening', { host: cfg.host, port: server.port, phase: 'P07' });
+  logger.info('Local runtime listening', { host: cfg.host, port: server.port, phase: 'P08' });
 
   return {
     server,
