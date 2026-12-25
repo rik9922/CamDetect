@@ -1,35 +1,32 @@
-Current phase: P09
+Current phase: P10
 Phase status: PASS
-Previous phases: Stage 1 figma-plugin reverification (PASS — mock-verified), P00 (BLOCKED on live webcam/mediapipe/Ollama VLM; .venv decode + ORT CoreML measured), P01 (PASS), P02–P06 (PASS — CI green), P07 (PASS), P08 (PASS)
+Previous phases: Stage 1 figma-plugin reverification (PASS — mock-verified), P00 (BLOCKED on live webcam/mediapipe/Ollama VLM; .venv decode + ORT CoreML measured), P01 (PASS), P02–P07 (PASS — CI green), P08 (PASS), P09 (PASS)
 Implemented:
-- P07/P08 hardening: `firstFrameId > 0 && lastFrameId >= firstFrameId` check on `POST /api/v1/sessions/:id/tracks`; top-level `FRM-004` raw-media check on `POST /api/v1/gestures/evaluate`.
-- Candidate manifest: `models/manifests/mediapipe-pose-landmarker-candidate.manifest.json` (`UNDER_EVALUATION`, zeroed SHA-256).
-- `@uvi/contracts`: `ObservablePostureState`, `PosePostureConfig`, `PosePostureObservation`, `validatePoseKeypoints()`.
-- `@uvi/pose-posture`: `analyzePosePosture()`, `PostureTemporalSmoother`, `CORE_POSE_JOINTS`, `POSE_SKELETON_EDGES`, mandatory `NON_MEDICAL_POSTURE_DISCLAIMER`, explicit `occludedJoints` uncertainty.
-- Python pose parity (`engines/vision/uvi_vision/pose.py`, pure stdlib): mirrored analyzer & smoother, updated `health.py` to `P09`, added worker `pose_analyze` & `pose_reset` IPC commands.
-- Local runtime: seeded `pose-posture`, `pose_analyze`/`pose_reset` IPC in `VisionWorkerSupervisor`, auth-protected `POST /api/v1/pose/evaluate`, `phase: 'P09'`.
-- Camera Studio UI (`apps/web`): `#togglePoseOverlay`, Pose swatch (`#C58A35`), safe SVG `renderPose()` with dashed/hollow occluded-joint rendering.
+- `@uvi/contracts`: `NormalizedPoint`, `ZonePolygon`, `SpatialCalibration`, `MotionDirection`, `MotionObservation`, `ZoneTransition`, `validateZonePolygon()`.
+- `@uvi/motion-zones`: `isPointInPolygon()`, calibration-honest `analyzeTrackMotion()` (`null` physical speed/distance when uncalibrated), and `ZoneActivityMonitor` (`entered`/`dwelling`/`exited`).
+- Python motion/zone parity (`engines/vision/uvi_vision/motion.py`, pure stdlib): mirrored geometry & monitor, updated `health.py` to `P10`, added worker `motion_evaluate` IPC command.
+- Local runtime: seeded `motion-zones` module, `zones` CRUD (`GET`/`POST`/`DELETE /api/v1/zones` with `DELETE` CORS & WS broadcasts), `POST /api/v1/motion/evaluate`, `motion_evaluate` IPC in `VisionWorkerSupervisor`, `phase: 'P10'`.
+- Camera Studio UI (`apps/web`): `#toggleZoneOverlay`, legend updated `Zone (planned)` → `Zone`, safe SVG dashed `renderZones()`, `/api/v1/zones` polling.
 Evidence:
 - /opt/homebrew/bin/bun run verify && /opt/homebrew/bin/python3.12 -m unittest discover -s engines/vision/tests -p "test_*.py" -v — exit 0
   - frozen-lockfile: PASS
-  - lint: PASS (50 markdown files, 31 app/package source files)
-  - typecheck: PASS (strict tsc --noEmit across 10 packages/apps)
-  - test:ts: 59 pass, 0 fail (10,500 expect() calls across 14 files, 447ms)
-  - test:py (.venv): 18 pass, 0 fail (0.019s)
-  - test:py (stock Python 3.12): 17 ok, 1 skipped, 0 fail (0.013s)
-  - test:figma: 13 pass, 0 fail (35,284 expect() calls, 422ms)
+  - lint: PASS (51 markdown files, 34 app/package source files)
+  - typecheck: PASS (strict tsc --noEmit across 11 packages/apps)
+  - test:ts: 64 pass, 0 fail (10,550 expect() calls across 15 files, 482ms)
+  - test:py (.venv): 21 pass, 0 fail (0.019s)
+  - test:py (stock Python 3.12): 20 ok, 1 skipped, 0 fail (0.013s)
+  - test:figma: 13 pass, 0 fail (35,284 expect() calls, 420ms)
 Files changed:
-- models/manifests/mediapipe-pose-landmarker-candidate.manifest.json
 - packages/contracts/src/{index,contracts.test}.ts
-- packages/pose-posture/{package.json,tsconfig.json,src/{posture,smoother,index,pose-posture.test}.ts}
-- engines/vision/{uvi_vision/{pose,health,worker}.py,tests/{test_pose,test_health,test_worker}.py}
+- packages/motion-zones/{package.json,tsconfig.json,src/{geometry,zone-monitor,index,motion-zones.test}.ts}
+- engines/vision/{uvi_vision/{motion,health,worker}.py,tests/{test_motion,test_health,test_worker}.py}
 - apps/local-runtime/{package.json,src/{db,db.test,worker-supervisor,worker-supervisor.test,server,server.test}.ts}
-- apps/web/src/{index.html,styles.css,studio.js,app.test.ts}
+- apps/web/src/{index.html,studio.js,app.test.ts}
 - package.json, bun.lock
-- docs/phases/P09_REPORT.md, docs/implementation/IMPLEMENTATION_STATUS.md, docs/product/REQUIREMENTS_TRACEABILITY.md, docs/licensing/MODEL_ASSET_REGISTER.md, README.md, CHANGELOG.md
+- docs/phases/P10_REPORT.md, docs/implementation/IMPLEMENTATION_STATUS.md, docs/product/REQUIREMENTS_TRACEABILITY.md, README.md, CHANGELOG.md
 Performance measurements:
-- Full `bun run verify` (lint + 10 strict `tsc` + 90 tests) green in ~1.2s wall time.
-- Python `.venv` vision test suite (18 tests): `0.019s`; stock Python `3.12`: `0.013s`.
+- Full `bun run verify` (lint + 11 strict `tsc` + 98 tests) green in ~1.2s wall time.
+- Python `.venv` vision test suite (21 tests): `0.019s`; stock Python `3.12`: `0.013s`.
 Known issues:
 - High (for live detections/landmarks) — No pretrained model checkpoint is approved yet (`UNDER_EVALUATION`)
 - High (for optional AI) — POC C Ollama daemon stopped & no VLM pulled (`127.0.0.1:11434`)
@@ -39,6 +36,6 @@ Known issues:
 Licence/privacy/security blockers:
 - No pretrained model checkpoint is approved yet; runtime refuses unapproved or hash-mismatched weights.
 Next phase prerequisites:
-- P09 automated engineering gate satisfied; ready for **P10 — Motion, Activity & Zone Intelligence**.
+- P10 automated engineering gate satisfied; ready for **P11 — Object-Zone & Hand-Object Proximity Intelligence**.
 Next exact action:
-- Proceed to **P10 — Motion, Activity & Zone Intelligence (`MOT-001`)**.
+- Proceed to **P11 — Object-Zone & Hand-Object Proximity Intelligence (`OBJ-001`)**.

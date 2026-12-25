@@ -170,6 +170,39 @@ class TestVisionWorker(unittest.TestCase):
         self.assertTrue(rst["ok"])
         self.assertEqual(rst["result"]["status"], "reset")
 
+    def test_motion_evaluate(self) -> None:
+        res, _ = handle_message(
+            {
+                "id": "18",
+                "cmd": "motion_evaluate",
+                "payload": {
+                    "tracks": [
+                        {
+                            "trackId": "t1",
+                            "tempLabel": "Person 01",
+                            "trajectory": [
+                                {"frameId": 1, "x": 0.2, "y": 0.3, "monotonicMs": 0},
+                                {"frameId": 2, "x": 0.4, "y": 0.3, "monotonicMs": 1000},
+                            ],
+                        }
+                    ],
+                    "zones": [
+                        {
+                            "id": "z1",
+                            "name": "Entry",
+                            "polygon": [{"x": 0.1, "y": 0.1}, {"x": 0.6, "y": 0.1}, {"x": 0.6, "y": 0.6}, {"x": 0.1, "y": 0.6}],
+                        }
+                    ],
+                    "frameId": 2,
+                    "nowMs": 1000,
+                },
+            }
+        )
+        self.assertTrue(res["ok"])
+        self.assertEqual(res["result"]["motions"][0]["direction"], "right")
+        self.assertIsNone(res["result"]["motions"][0]["physicalSpeedMetersPerSec"])
+        self.assertEqual(res["result"]["occupancyByZone"]["z1"], ["Person 01"])
+
 
 if __name__ == "__main__":
     unittest.main()

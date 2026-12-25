@@ -10,6 +10,7 @@ from typing import Any, Dict, Optional, Tuple
 from uvi_vision.detector import OnnxObjectDetector
 from uvi_vision.hands import GestureTemporalSmoother
 from uvi_vision.health import get_vision_capabilities
+from uvi_vision.motion import ZoneActivityMonitor, analyze_track_motion
 from uvi_vision.pose import PostureTemporalSmoother
 from uvi_vision.tracker import AnonymousSessionTracker
 
@@ -161,6 +162,19 @@ def handle_message(msg: Dict[str, Any]) -> Tuple[Dict[str, Any], bool]:
     if cmd == "pose_reset":
         _POSE_SMOOTHER.reset()
         return ({"id": req_id, "ok": True, "result": {"status": "reset"}}, False)
+    if cmd == "motion_evaluate":
+        payload = msg.get("payload")
+        if not isinstance(payload, dict) or not isinstance(payload.get("tracks"), list):
+            return ({"id": req_id, "ok": False, "error": "motion_evaluate payload.tracks list is required."}, False)
+        tracks = payload["tracks"]
+        zones = payload.get("zones") if isinstance(payload.get("zones"), list) else []
+        cal = payload.get("calibration") if isinstance(payload.get("calibration"), dict) else None
+        frame_id = int(payload.get("frameId", 1))
+        now_ms = float(payload.get("nowMs", 0.0))
+        motions = [analyze_track_motion(t, calibration=cal) for t in tracks if isinstance(t, dict)]
+        mon = ZoneActivityMonitor(zones)
+        zres = mon.evaluate(tracks, frame_id=frame_id, now_ms=now_ms)
+        return ({"id": req_id, "ok": True, "result": {"motions": motions, **zres}}, False)
     if cmd == "analyze_meta":
         started = time.perf_counter()
         payload = msg.get("payload")

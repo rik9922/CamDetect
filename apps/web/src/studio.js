@@ -4,6 +4,7 @@
   const REPLAY_CLIP_URL = '/fixtures/synthetic_test_clip.mp4';
   const RUNTIME_HEALTH_URL = 'http://127.0.0.1:4310/api/v1/health';
   const DETECTIONS_STATUS_URL = 'http://127.0.0.1:4310/api/v1/detections/status';
+  const ZONES_URL = 'http://127.0.0.1:4310/api/v1/zones';
   const SVG_NS = 'http://www.w3.org/2000/svg';
   const PROHIBITED_LABELS = new Set([
     'identity', 'face_id', 'person_name', 'emotion', 'mood', 'smiling', 'happy',
@@ -75,6 +76,7 @@
     toggleTrajectoryOverlay: document.getElementById('toggleTrajectoryOverlay'),
     toggleHandOverlay: document.getElementById('toggleHandOverlay'),
     togglePoseOverlay: document.getElementById('togglePoseOverlay'),
+    toggleZoneOverlay: document.getElementById('toggleZoneOverlay'),
     confidenceSlider: document.getElementById('confidenceSlider'),
     confidenceValue: document.getElementById('confidenceValue'),
   };
@@ -348,6 +350,7 @@
   let lastTracks = [];
   let lastHands = [];
   let lastPoses = [];
+  let lastZones = [];
 
   const POSE_EDGES = [
     ['left_shoulder', 'right_shoulder'],
@@ -373,9 +376,44 @@
     lastTracks = [];
     lastHands = [];
     lastPoses = [];
+    lastZones = [];
     if (!els.detectionOverlay) return;
     while (els.detectionOverlay.firstChild) {
       els.detectionOverlay.removeChild(els.detectionOverlay.firstChild);
+    }
+  }
+
+  function renderZones(zones) {
+    if (!els.detectionOverlay) return;
+    lastZones = Array.isArray(zones) ? zones : [];
+    els.detectionOverlay.querySelectorAll('[data-layer="zone"]').forEach((el) => el.remove());
+    if (els.toggleZoneOverlay && !els.toggleZoneOverlay.checked) return;
+
+    for (const z of lastZones) {
+      if (!z || !Array.isArray(z.polygon) || z.polygon.length < 3) continue;
+      const pts = z.polygon
+        .map((p) => `${(Math.max(0, Math.min(1, p.x)) * 1000).toFixed(1)},${(Math.max(0, Math.min(1, p.y)) * 1000).toFixed(1)}`)
+        .join(' ');
+      const poly = document.createElementNS(SVG_NS, 'polygon');
+      poly.setAttribute('data-layer', 'zone');
+      poly.setAttribute('points', pts);
+      poly.setAttribute('fill', 'rgba(197, 138, 53, 0.10)');
+      poly.setAttribute('stroke', '#C58A35');
+      poly.setAttribute('stroke-width', '2.5');
+      poly.setAttribute('stroke-dasharray', '8 5');
+      els.detectionOverlay.appendChild(poly);
+
+      if (typeof z.name === 'string' && z.polygon[0]) {
+        const label = document.createElementNS(SVG_NS, 'text');
+        label.setAttribute('data-layer', 'zone');
+        label.setAttribute('x', (Math.max(0, Math.min(1, z.polygon[0].x)) * 1000 + 8).toFixed(1));
+        label.setAttribute('y', Math.max(18, Math.max(0, Math.min(1, z.polygon[0].y)) * 1000 + 18).toFixed(1));
+        label.setAttribute('fill', '#FDE7BE');
+        label.setAttribute('font-size', '14');
+        label.setAttribute('font-weight', '600');
+        label.textContent = z.name;
+        els.detectionOverlay.appendChild(label);
+      }
     }
   }
 
@@ -835,6 +873,16 @@
       els.detectorNote.textContent =
         'No approved detection model installed — overlay remains empty; zero fabricated detections.';
     }
+
+    try {
+      const zRes = await fetch(ZONES_URL, { cache: 'no-store' });
+      if (zRes.ok) {
+        const zd = await zRes.json();
+        if (Array.isArray(zd.zones)) renderZones(zd.zones);
+      }
+    } catch {
+      // keep existing zones clean when offline
+    }
   }
 
   // Bind UI controls
@@ -848,6 +896,7 @@
   els.toggleTrajectoryOverlay.addEventListener('change', () => renderTracks(lastTracks));
   els.toggleHandOverlay.addEventListener('change', () => renderHands(lastHands));
   els.togglePoseOverlay.addEventListener('change', () => renderPose(lastPoses));
+  els.toggleZoneOverlay.addEventListener('change', () => renderZones(lastZones));
   els.confidenceSlider.addEventListener('input', () => {
     els.confidenceValue.textContent = Number(els.confidenceSlider.value).toFixed(2);
     renderDetections(lastDetections);

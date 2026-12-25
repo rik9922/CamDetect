@@ -13,7 +13,7 @@ describe('@uvi/local-runtime (P03 control plane & security)', () => {
       expect(res.headers.get('access-control-allow-origin')).toBe('http://127.0.0.1:4174');
       const data = (await res.json()) as Record<string, unknown>;
       expect(data.contractVersion).toBe(CONTRACT_VERSION);
-      expect(data.phase).toBe('P09');
+      expect(data.phase).toBe('P10');
       expect(data.bindAddress).toBe('127.0.0.1');
       expect(data.rawVideoStored).toBe(false);
 
@@ -316,11 +316,11 @@ describe('@uvi/local-runtime (P03 control plane & security)', () => {
       const detRes = await fetch(`http://127.0.0.1:${h.port}/api/v1/detections/status`);
       expect(detRes.status).toBe(200);
       const det = (await detRes.json()) as any;
-      expect(det.phase).toBe('P09');
+      expect(det.phase).toBe('P10');
       expect(det.status).toBe('MODEL_UNAVAILABLE');
       expect(det.modelLoaded).toBe(false);
       expect(det.approvedModelsCount).toBe(0);
-      expect(det.modules.length).toBe(4);
+      expect(det.modules.length).toBe(5);
 
       // Auth & validation checks
       const unauth = await fetch(`http://127.0.0.1:${h.port}/api/v1/modules/human-detection`, {
@@ -601,6 +601,101 @@ describe('@uvi/local-runtime (P03 control plane & security)', () => {
         body: JSON.stringify({ pose: standingPose, rawFrame: 'AAAA' }),
       });
       expect(badMedia.status).toBe(400);
+    } finally {
+      await h.stop();
+    }
+  });
+
+  test('P10: manages zones CRUD and evaluates uncalibrated vs calibrated motion & zone entry', async () => {
+    const h = createLocalRuntimeServer({ portOverride: 0 });
+    const headers = { 'x-uvi-token': h.pairingToken, 'content-type': 'application/json' };
+    try {
+      const badPoly = await fetch(`http://127.0.0.1:${h.port}/api/v1/zones`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ id: 'z-bad', sourceId: 'replay-synthetic', name: 'Bad', polygon: [{ x: 0.1, y: 0.1 }] }),
+      });
+      expect(badPoly.status).toBe(400);
+
+      const badCam = await fetch(`http://127.0.0.1:${h.port}/api/v1/zones`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          id: 'z-nocam',
+          sourceId: 'missing-cam',
+          name: 'NoCam',
+          polygon: [{ x: 0.1, y: 0.1 }, { x: 0.5, y: 0.1 }, { x: 0.5, y: 0.5 }],
+        }),
+      });
+      expect(badCam.status).toBe(404);
+
+      const badDelUri = await fetch(`http://127.0.0.1:${h.port}/api/v1/zones/%E0%A4%A`, {
+        method: 'DELETE',
+        headers,
+      });
+      expect(badDelUri.status).toBe(400);
+
+      const ws = new WebSocket(`ws://127.0.0.1:${h.port}/api/v1/ws?token=${h.pairingToken}`);
+      const wsMsgs: any[] = [];
+      await new Promise<void>((resolve, reject) => {
+        ws.onopen = () => resolve();
+        ws.onerror = () => reject(new Error('WS failed'));
+      });
+      ws.onmessage = (evt) => wsMsgs.push(JSON.parse(String(evt.data)));
+
+      const okZone = await fetch(`http://127.0.0.1:${h.port}/api/v1/zones`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          id: 'zone-entry',
+          sourceId: 'replay-synthetic',
+          name: 'Entry Zone',
+          polygon: [{ x: 0.1, y: 0.1 }, { x: 0.6, y: 0.1 }, { x: 0.6, y: 0.6 }, { x: 0.1, y: 0.6 }],
+        }),
+      });
+      expect(okZone.status).toBe(201);
+
+      const listed = (await fetch(`http://127.0.0.1:${h.port}/api/v1/zones?sourceId=replay-synthetic`).then((r) => r.json())) as any;
+      expect(listed.zones.length).toBe(1);
+
+      const track = {
+        trackId: 't1',
+        tempLabel: 'Person 01',
+        trajectory: [
+          { frameId: 1, x: 0.2, y: 0.3, monotonicMs: 0 },
+          { frameId: 2, x: 0.4, y: 0.3, monotonicMs: 1000 },
+        ],
+      };
+
+      const uncalRes = (await fetch(`http://127.0.0.1:${h.port}/api/v1/motion/evaluate`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ sourceId: 'replay-synthetic', tracks: [track], frameId: 2, nowMs: 1000 }),
+      }).then((r) => r.json())) as any;
+      expect(uncalRes.motions[0].direction).toBe('right');
+      expect(uncalRes.motions[0].physicalSpeedMetersPerSec).toBeNull();
+      expect(uncalRes.transitions[0].transition).toBe('entered');
+      expect(uncalRes.occupancyByZone['zone-entry']).toEqual(['Person 01']);
+
+      const calRes = (await fetch(`http://127.0.0.1:${h.port}/api/v1/motion/evaluate`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          sourceId: 'replay-synthetic',
+          tracks: [track],
+          calibration: { frameWidthMeters: 5, frameHeightMeters: 3 },
+          frameId: 2,
+          nowMs: 1000,
+        }),
+      }).then((r) => r.json())) as any;
+      expect(calRes.motions[0].calibrated).toBe(true);
+      expect(calRes.motions[0].physicalSpeedMetersPerSec).toBeCloseTo(1.0, 4);
+
+      const delRes = await fetch(`http://127.0.0.1:${h.port}/api/v1/zones/zone-entry`, { method: 'DELETE', headers });
+      expect(delRes.status).toBe(200);
+      await new Promise((r) => setTimeout(r, 25));
+      ws.close();
+      expect(wsMsgs.some((m) => m.type === 'zone.updated' && m.payload.zone.id === 'zone-entry')).toBe(true);
     } finally {
       await h.stop();
     }

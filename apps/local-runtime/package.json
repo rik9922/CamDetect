@@ -6,6 +6,7 @@
   "dependencies": {
     "@uvi/contracts": "workspace:*",
     "@uvi/hands-gestures": "workspace:*",
+    "@uvi/motion-zones": "workspace:*",
     "@uvi/pose-posture": "workspace:*",
     "@uvi/utilities": "workspace:*"
   },

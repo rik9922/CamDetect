@@ -13,8 +13,18 @@ describe('UviDatabase (SQLite 3 WAL persistence)', () => {
       expect(cams.length).toBe(1);
       expect(cams[0]?.adapter_type).toBe('replay');
       const mods = db.listModules();
-      expect(mods.map((m) => m.id)).toEqual(['hands-gestures', 'human-detection', 'object-detection', 'pose-posture']);
+      expect(mods.map((m) => m.id)).toEqual(['hands-gestures', 'human-detection', 'motion-zones', 'object-detection', 'pose-posture']);
       expect(mods.every((m) => m.is_enabled === 0)).toBe(true);
+      const z = db.upsertZone({
+        id: 'zone-1',
+        sourceId: 'replay-synthetic',
+        name: 'Entry Zone',
+        polygon: [{ x: 0.1, y: 0.1 }, { x: 0.5, y: 0.1 }, { x: 0.5, y: 0.5 }],
+      });
+      expect(z.id).toBe('zone-1');
+      expect(db.listZones('replay-synthetic').length).toBe(1);
+      expect(db.deleteZone('zone-1')).toBe(true);
+      expect(db.listZones().length).toBe(0);
       const updated = db.updateModule('human-detection', { isEnabled: true, samplingFps: 12, threshold: 0.65 });
       expect(updated?.is_enabled).toBe(1);
       expect(updated?.sampling_fps).toBe(12);

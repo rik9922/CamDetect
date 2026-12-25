@@ -4,14 +4,18 @@ import {
   validatePoseKeypoints,
   validateTemporaryTrack,
   validateWsEnvelope,
+  validateZonePolygon,
   type CameraAdapterType,
   type CameraSessionState,
   type HandLandmarks,
   type PoseKeypoints,
   type RuntimeHealth,
+  type SpatialCalibration,
   type WsEnvelope,
+  type ZonePolygon,
 } from '@uvi/contracts';
 import { analyzeHandGeometry } from '@uvi/hands-gestures';
+import { analyzeTrackMotion, ZoneActivityMonitor, type ZoneTrackInput } from '@uvi/motion-zones';
 import { analyzePosePosture } from '@uvi/pose-posture';
 import { createLogger, isOriginAllowed, loadRuntimeConfig, type RuntimeConfig } from '@uvi/utilities';
 import { UviDatabase } from './db';
@@ -139,7 +143,7 @@ export function createLocalRuntimeServer(opts: LocalRuntimeServerOptions = {}): 
     p95LatencyMs: number | null;
   } => ({
     contractVersion: CONTRACT_VERSION,
-    phase: 'P09',
+    phase: 'P10',
     activeProfile: db.getActiveProfile()?.id ?? 'balanced',
     overloaded: telemetry.overloaded,
     overloadReason: telemetry.overloadReason,
@@ -204,7 +208,7 @@ export function createLocalRuntimeServer(opts: LocalRuntimeServerOptions = {}): 
           status: 204,
           headers: {
             ...corsHeaders,
-            'access-control-allow-methods': 'GET,POST,PUT,PATCH,OPTIONS',
+            'access-control-allow-methods': 'GET,POST,PUT,PATCH,DELETE,OPTIONS',
             'access-control-allow-headers': 'content-type,x-correlation-id,x-uvi-token',
           },
         });
@@ -241,7 +245,7 @@ export function createLocalRuntimeServer(opts: LocalRuntimeServerOptions = {}): 
         return Response.json(
           {
             contractVersion: CONTRACT_VERSION,
-            phase: 'P09',
+            phase: 'P10',
             platform: process.platform,
             arch: process.arch,
             bunVersion: Bun.version,
@@ -603,7 +607,7 @@ export function createLocalRuntimeServer(opts: LocalRuntimeServerOptions = {}): 
         return Response.json(
           {
             contractVersion: CONTRACT_VERSION,
-            phase: 'P09',
+            phase: 'P10',
             status: approvedReady > 0 ? 'READY' : 'MODEL_UNAVAILABLE',
             modelLoaded: approvedReady > 0,
             approvedModelsCount: approvedReady,
@@ -670,6 +674,108 @@ export function createLocalRuntimeServer(opts: LocalRuntimeServerOptions = {}): 
         const configPatch = isPlainObject(body.data.config) ? body.data.config : undefined;
         const observation = analyzePosePosture(body.data.pose as PoseKeypoints, configPatch);
         return Response.json({ observation }, { headers: corsHeaders });
+      }
+
+      if (req.method === 'GET' && url.pathname === '/api/v1/zones') {
+        const sourceId = url.searchParams.get('sourceId') ?? undefined;
+        const zones = db.listZones(sourceId).map((r) => ({
+          id: r.id,
+          sourceId: r.source_id,
+          name: r.name,
+          polygon: JSON.parse(r.polygon_norm_json) as ZonePolygon['polygon'],
+          createdAtUtc: r.created_at_utc,
+        }));
+        return Response.json({ zones }, { headers: corsHeaders });
+      }
+
+      if (req.method === 'POST' && url.pathname === '/api/v1/zones') {
+        const deny = requireAuth();
+        if (deny) return deny;
+        const body = await readJsonBodyBounded(req);
+        if (!body.ok) return Response.json({ error: body.error }, { status: body.status, headers: corsHeaders });
+        const check = validateZonePolygon(body.data);
+        if (!check.ok) {
+          return Response.json({ error: check.errors.join('; ') }, { status: 400, headers: corsHeaders });
+        }
+        const z = body.data as ZonePolygon;
+        if (!db.getCamera(z.sourceId)) {
+          return Response.json({ error: `Unknown camera sourceId "${z.sourceId}".` }, { status: 404, headers: corsHeaders });
+        }
+        const saved = db.upsertZone({ id: z.id.trim(), sourceId: z.sourceId.trim(), name: z.name.trim(), polygon: z.polygon });
+        const dto = {
+          id: saved.id,
+          sourceId: saved.source_id,
+          name: saved.name,
+          polygon: JSON.parse(saved.polygon_norm_json) as ZonePolygon['polygon'],
+          createdAtUtc: saved.created_at_utc,
+        };
+        db.recordAudit(correlationId, 'zone.upserted', { zoneId: dto.id, sourceId: dto.sourceId });
+        broadcast('zone.updated', correlationId, { zone: dto });
+        return Response.json({ zone: dto }, { status: 201, headers: corsHeaders });
+      }
+
+      const zoneDeleteMatch = url.pathname.match(/^\/api\/v1\/zones\/([^/]+)$/);
+      if (req.method === 'DELETE' && zoneDeleteMatch) {
+        const deny = requireAuth();
+        if (deny) return deny;
+        const zoneId = safeDecodeParam(zoneDeleteMatch[1]!);
+        if (zoneId === null) {
+          return Response.json({ error: 'Malformed URL parameter encoding.' }, { status: 400, headers: corsHeaders });
+        }
+        const deleted = db.deleteZone(zoneId);
+        if (!deleted) {
+          return Response.json({ error: `Zone "${zoneId}" not found.` }, { status: 404, headers: corsHeaders });
+        }
+        db.recordAudit(correlationId, 'zone.deleted', { zoneId });
+        broadcast('zone.deleted', correlationId, { zoneId });
+        return Response.json({ deleted: true, zoneId }, { headers: corsHeaders });
+      }
+
+      if (req.method === 'POST' && url.pathname === '/api/v1/motion/evaluate') {
+        const deny = requireAuth();
+        if (deny) return deny;
+        const body = await readJsonBodyBounded(req);
+        if (!body.ok) return Response.json({ error: body.error }, { status: body.status, headers: corsHeaders });
+        if (!isPlainObject(body.data)) {
+          return Response.json({ error: 'Motion evaluate payload must be a JSON object.' }, { status: 400, headers: corsHeaders });
+        }
+        const topRaw = validateWsEnvelope({
+          contractVersion: CONTRACT_VERSION,
+          type: 'motion.evaluate',
+          correlationId,
+          sentAtUtc: new Date().toISOString(),
+          payload: body.data,
+        });
+        if (!topRaw.ok) {
+          return Response.json({ error: topRaw.errors.join('; ') }, { status: 400, headers: corsHeaders });
+        }
+        if (!Array.isArray(body.data.tracks)) {
+          return Response.json({ error: 'tracks must be an array.' }, { status: 400, headers: corsHeaders });
+        }
+        const tracks = body.data.tracks as ZoneTrackInput[];
+        const sourceId = typeof body.data.sourceId === 'string' ? body.data.sourceId : undefined;
+        const zones: ZonePolygon[] = Array.isArray(body.data.zones)
+          ? (body.data.zones as ZonePolygon[])
+          : db.listZones(sourceId).map((r) => ({
+              id: r.id,
+              sourceId: r.source_id,
+              name: r.name,
+              polygon: JSON.parse(r.polygon_norm_json) as ZonePolygon['polygon'],
+            }));
+        const calibration = isPlainObject(body.data.calibration)
+          ? (body.data.calibration as unknown as SpatialCalibration)
+          : null;
+        const frameId = typeof body.data.frameId === 'number' && Number.isInteger(body.data.frameId) ? body.data.frameId : 1;
+        const nowMs = typeof body.data.nowMs === 'number' && Number.isFinite(body.data.nowMs) ? body.data.nowMs : Date.now();
+        const motions = tracks.map((t) =>
+          analyzeTrackMotion(
+            { trackId: t.trackId, tempLabel: t.tempLabel, trajectory: t.trajectory ?? [] },
+            { calibration }
+          )
+        );
+        const mon = new ZoneActivityMonitor(zones);
+        const zres = mon.evaluate(tracks, frameId, nowMs);
+        return Response.json({ motions, ...zres }, { headers: corsHeaders });
       }
 
       if (req.method === 'GET' && url.pathname === '/api/v1/models') {
@@ -801,7 +907,7 @@ export function createLocalRuntimeServer(opts: LocalRuntimeServerOptions = {}): 
     },
   });
 
-  logger.info('Local runtime listening', { host: cfg.host, port: server.port, phase: 'P09' });
+  logger.info('Local runtime listening', { host: cfg.host, port: server.port, phase: 'P10' });
 
   return {
     server,

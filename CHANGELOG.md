@@ -83,3 +83,10 @@ All notable changes to Universal Visual Intelligence (UVI) are documented here.
 - Created `@uvi/pose-posture` and pure-stdlib Python parity (`engines/vision/uvi_vision/pose.py`) with `occludedJoints` uncertainty, mandatory `NON_MEDICAL_POSTURE_DISCLAIMER`, and temporal debounce smoother.
 - Seeded `pose-posture` module in SQLite, added `pose_analyze`/`pose_reset` worker IPC, `POST /api/v1/pose/evaluate`, and Studio `#togglePoseOverlay` + safe SVG `renderPose()` (dashed/hollow occluded joints).
 - Verified end-to-end via `/opt/homebrew/bin/bun run verify` (`90/90` tests green) plus stock Python `3.12` stdlib check (`17 ok, 1 skipped`).
+
+### Added — P10 (Motion, Activity & Zone Intelligence)
+- Added `NormalizedPoint`, `ZonePolygon`, `SpatialCalibration`, `MotionDirection`, `MotionObservation`, `ZoneTransition`, and `validateZonePolygon()` to `@uvi/contracts`.
+- Created `@uvi/motion-zones` and pure-stdlib Python parity (`engines/vision/uvi_vision/motion.py`) with ray-casting polygon checks, calibration-honest motion (`null` physical speed/distance when uncalibrated), and `ZoneActivityMonitor` (`entered`/`dwelling`/`exited`).
+- Seeded `motion-zones` module in SQLite, added `zones` CRUD (`GET`/`POST`/`DELETE /api/v1/zones` with `DELETE` CORS & WS broadcasts), `motion_evaluate` worker IPC, and `POST /api/v1/motion/evaluate`.
+- Added `#toggleZoneOverlay`, safe SVG dashed `renderZones()`, and `/api/v1/zones` polling in `apps/web`.
+- Verified end-to-end via `/opt/homebrew/bin/bun run verify` (`98/98` tests green) plus stock Python `3.12` stdlib check (`20 ok, 1 skipped`).

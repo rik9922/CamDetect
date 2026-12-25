@@ -11,6 +11,7 @@ import {
   validateTemporaryTrack,
   validateTrajectoryPoint,
   validateWsEnvelope,
+  validateZonePolygon,
 } from './index';
 
 describe('@uvi/contracts v1.0.0', () => {
@@ -206,5 +207,23 @@ describe('@uvi/contracts v1.0.0', () => {
     expect(
       validatePoseKeypoints({ ...okPose, rawFrame: 'AAAA' }).ok
     ).toBe(false);
+  });
+
+  test('validates ZonePolygon bounds and rejects raw media (MOT-001/FRM-004)', () => {
+    const okZone = {
+      id: 'zone-a',
+      sourceId: 'replay-synthetic',
+      name: 'Entry Zone',
+      polygon: [
+        { x: 0.1, y: 0.1 },
+        { x: 0.5, y: 0.1 },
+        { x: 0.5, y: 0.5 },
+        { x: 0.1, y: 0.5 },
+      ],
+    };
+    expect(validateZonePolygon(okZone).ok).toBe(true);
+    expect(validateZonePolygon({ ...okZone, polygon: okZone.polygon.slice(0, 2) }).ok).toBe(false);
+    expect(validateZonePolygon({ ...okZone, polygon: [{ x: 1.5, y: 0 }, { x: 0, y: 1 }, { x: 0, y: 0 }] }).ok).toBe(false);
+    expect(validateZonePolygon({ ...okZone, imageBase64: 'AAAA' }).ok).toBe(false);
   });
 });

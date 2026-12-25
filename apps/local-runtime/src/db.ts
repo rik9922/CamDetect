@@ -2,7 +2,7 @@ import { Database } from 'bun:sqlite';
 import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { redactValue } from '@uvi/utilities';
-import { CONTRACT_VERSION, type CameraSessionState } from '@uvi/contracts';
+import { CONTRACT_VERSION, type CameraSessionState, type ZonePolygon } from '@uvi/contracts';
 
 const DEFAULT_MIGRATION_PATH = resolve(
   import.meta.dir,
@@ -78,6 +78,14 @@ export interface TrackedEntityRow {
   last_frame_id: number;
   started_at_utc: string;
   ended_at_utc: string | null;
+}
+
+export interface ZoneRow {
+  id: string;
+  source_id: string;
+  name: string;
+  polygon_norm_json: string;
+  created_at_utc: string;
 }
 
 export class UviDatabase {
@@ -185,6 +193,15 @@ export class UviDatabase {
          (id, name, category, model_version_id, is_enabled, sampling_fps, threshold, limitations)
          VALUES ('pose-posture', 'Pose & Posture', 'pose', NULL, 0, 10, 0.5,
                  'Extracts body pose keypoints and observable posture states (e.g. sitting-like, standing-like). Not a medical diagnosis or fall-safety guarantee; accuracy drops under occlusion. Requires an approved local pose model.')`
+      )
+      .run();
+
+    this.db
+      .query(
+        `INSERT OR IGNORE INTO intelligence_modules
+         (id, name, category, model_version_id, is_enabled, sampling_fps, threshold, limitations)
+         VALUES ('motion-zones', 'Motion & Zone Analysis', 'motion', NULL, 0, 10, 0.02,
+                 'Computes normalized movement direction and polygon zone crossings. Physical speed and distance are never reported without explicit spatial calibration.')`
       )
       .run();
   }
@@ -356,6 +373,38 @@ export class UviDatabase {
       .query('UPDATE tracked_entities SET ended_at_utc = ? WHERE session_id = ? AND ended_at_utc IS NULL')
       .run(nowUtc, sessionId);
     return res.changes;
+  }
+
+  listZones(sourceId?: string): ZoneRow[] {
+    if (sourceId) {
+      return this.db
+        .query('SELECT * FROM zones WHERE source_id = ? ORDER BY id ASC')
+        .all(sourceId) as ZoneRow[];
+    }
+    return this.db.query('SELECT * FROM zones ORDER BY id ASC').all() as ZoneRow[];
+  }
+
+  getZone(id: string): ZoneRow | null {
+    return (this.db.query('SELECT * FROM zones WHERE id = ?').get(id) as ZoneRow | null) ?? null;
+  }
+
+  upsertZone(input: ZonePolygon): ZoneRow {
+    const now = new Date().toISOString();
+    this.db
+      .query(
+        `INSERT INTO zones (id, source_id, name, polygon_norm_json, created_at_utc)
+         VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT(id) DO UPDATE SET
+           source_id = excluded.source_id,
+           name = excluded.name,
+           polygon_norm_json = excluded.polygon_norm_json`
+      )
+      .run(input.id, input.sourceId, input.name, JSON.stringify(input.polygon), now);
+    return this.getZone(input.id)!;
+  }
+
+  deleteZone(id: string): boolean {
+    return this.db.query('DELETE FROM zones WHERE id = ?').run(id).changes > 0;
   }
 
   listEvents(limit = 50): Array<Record<string, unknown>> {

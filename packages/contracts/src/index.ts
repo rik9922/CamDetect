@@ -144,6 +144,58 @@ export interface PosePostureObservation {
   holdFrames: number;
 }
 
+export interface NormalizedPoint {
+  x: number;
+  y: number;
+}
+
+export interface ZonePolygon {
+  id: string;
+  sourceId: string;
+  name: string;
+  polygon: NormalizedPoint[];
+}
+
+export interface SpatialCalibration {
+  frameWidthMeters: number;
+  frameHeightMeters: number;
+}
+
+export type MotionDirection =
+  | 'stationary'
+  | 'left'
+  | 'right'
+  | 'up'
+  | 'down'
+  | 'up-left'
+  | 'up-right'
+  | 'down-left'
+  | 'down-right';
+
+export interface MotionObservation {
+  trackId: string;
+  tempLabel: string;
+  displacementNorm: number;
+  normalizedSpeedPerSec: number;
+  direction: MotionDirection;
+  isMoving: boolean;
+  calibrated: boolean;
+  physicalDistanceMeters: number | null;
+  physicalSpeedMetersPerSec: number | null;
+  calibrationNote: string;
+}
+
+export interface ZoneTransition {
+  zoneId: string;
+  zoneName: string;
+  trackId: string;
+  tempLabel: string;
+  transition: 'entered' | 'exited' | 'dwelling';
+  dwellMs: number;
+  frameId: number;
+  observedAtUtc: string;
+}
+
 export interface TemporaryTrack {
   trackId: string;
   sessionId: string;
@@ -576,5 +628,37 @@ export function validatePoseKeypoints(input: unknown): ValidationResult {
     });
   }
   scanForbiddenWsValues(p, errors, 'poseKeypoints');
+  return { ok: errors.length === 0, errors };
+}
+
+export function validateZonePolygon(input: unknown): ValidationResult {
+  const errors: string[] = [];
+  if (!input || typeof input !== 'object' || Array.isArray(input)) {
+    return { ok: false, errors: ['ZonePolygon must be a plain object'] };
+  }
+  const z = input as Record<string, unknown>;
+  for (const key of ['id', 'sourceId', 'name'] as const) {
+    if (typeof z[key] !== 'string' || (z[key] as string).trim().length === 0) {
+      errors.push(`${key} must be a non-empty string`);
+    }
+  }
+  if (!Array.isArray(z.polygon) || z.polygon.length < 3 || z.polygon.length > 32) {
+    errors.push('polygon must be an array of 3 to 32 normalized points');
+  } else {
+    z.polygon.forEach((pt, idx) => {
+      if (!pt || typeof pt !== 'object' || Array.isArray(pt)) {
+        errors.push(`polygon[${idx}] must be an object`);
+        return;
+      }
+      const p = pt as Record<string, unknown>;
+      if (typeof p.x !== 'number' || !Number.isFinite(p.x) || p.x < 0 || p.x > 1) {
+        errors.push(`polygon[${idx}].x must be finite in [0, 1]`);
+      }
+      if (typeof p.y !== 'number' || !Number.isFinite(p.y) || p.y < 0 || p.y > 1) {
+        errors.push(`polygon[${idx}].y must be finite in [0, 1]`);
+      }
+    });
+  }
+  scanForbiddenWsValues(z, errors, 'zonePolygon');
   return { ok: errors.length === 0, errors };
 }

@@ -87,6 +87,26 @@ describe('VisionWorkerSupervisor (P03 bounded IPC)', () => {
       const poseReset = await sup.sendCommand('pose_reset');
       expect(poseReset.status).toBe('reset');
 
+      const motRes = await sup.sendCommand('motion_evaluate', 3000, {
+        tracks: [
+          {
+            trackId: 't1',
+            tempLabel: 'Person 01',
+            trajectory: [
+              { frameId: 1, x: 0.2, y: 0.3, monotonicMs: 0 },
+              { frameId: 2, x: 0.4, y: 0.3, monotonicMs: 1000 },
+            ],
+          },
+        ],
+        zones: [
+          { id: 'z1', name: 'Entry', polygon: [{ x: 0.1, y: 0.1 }, { x: 0.6, y: 0.1 }, { x: 0.6, y: 0.6 }] },
+        ],
+        frameId: 2,
+        nowMs: 1000,
+      });
+      expect((motRes.motions as any[])[0].direction).toBe('right');
+      expect((motRes.motions as any[])[0].physicalSpeedMetersPerSec).toBeNull();
+
       await expect(
         sup.sendCommand('analyze_meta', 3000, {
           nested: { imageBase64: 'AAAA' },

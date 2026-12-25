@@ -11,7 +11,7 @@ class TestVisionHealth(unittest.TestCase):
     def test_reports_honest_capabilities_without_approved_models(self) -> None:
         caps = get_vision_capabilities()
         self.assertEqual(caps["engine"], "uvi-vision")
-        self.assertEqual(caps["phase"], "P09")
+        self.assertEqual(caps["phase"], "P10")
         self.assertFalse(caps["raw_video_saved_by_default"])
         self.assertEqual(caps["approved_models_count"], 0)
         self.assertIn("packages", caps)
