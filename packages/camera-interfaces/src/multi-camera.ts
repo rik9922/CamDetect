@@ -104,6 +104,36 @@ export class MultiCameraCoordinator {
     return { ...slot };
   }
 
+  syncSessionState(input: {
+    sessionId: string;
+    sourceId: string;
+    adapterType: CameraAdapterType;
+    state: CameraSessionState;
+    isSimulatedReplay?: boolean;
+    startedAtUtc?: string;
+  }): MultiCameraSlotStatus | null {
+    if (input.state === 'STOPPED' || input.state === 'ERROR' || input.state === 'PERMISSION_DENIED') {
+      const existing = this.slotsBySession.get(input.sessionId);
+      this.slotsBySession.delete(input.sessionId);
+      return existing ? { ...existing, state: input.state } : null;
+    }
+    if (this.slotsBySession.has(input.sessionId)) {
+      return this.updateSessionState(input.sessionId, input.state);
+    }
+    return this.registerSession(input);
+  }
+
+  stopSource(sourceId: string): number {
+    let removed = 0;
+    for (const [sessId, slot] of [...this.slotsBySession.entries()]) {
+      if (slot.sourceId === sourceId) {
+        this.slotsBySession.delete(sessId);
+        removed += 1;
+      }
+    }
+    return removed;
+  }
+
   stopAll(): number {
     const count = this.getActiveSlots().length;
     this.slotsBySession.clear();

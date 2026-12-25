@@ -11,7 +11,7 @@ Universal Visual Intelligence is a local-first, privacy-preserving web visual-in
 ## Current Status
 
 - **Design System & Figma Plugin (`figma-plugin/`)**: Complete local Figma Development Plugin generating 3 Starter-safe pages, 69 bound variables, 51 styles, 44 SVG icons, 17 named Figma `SectionNode`s, 7 `ComponentSet`s + 13 standalone components (`282` real `InstanceNode`s), **73 editable screens**, and **667 same-page prototype links** across 7 flows (`Journeys A–G`). Verified via `bun test` (`13 pass, 0 fail`). Live Figma Desktop visual import remains a manual user step.
-- **Software Implementation Phase**: **P16 (`PASS` — `rtsps://` redaction fix + P15 snapshot `sessionId` check + phase-gated `RtspCameraAdapter` & `MultiCameraCoordinator`, `/api/v1/multi-camera/status`, `GET`/`DELETE /api/v1/cameras/:id`, and live Studio Multi-Camera panel; `136/136` tests green)**. GitHub Actions CI (`P02–P15`) all passing. No model checkpoint is approved yet — detectors stay honestly `MODEL_UNAVAILABLE` with zero fabricated boxes (see [IMPLEMENTATION_STATUS.md](docs/implementation/IMPLEMENTATION_STATUS.md) and [P16_REPORT.md](docs/phases/P16_REPORT.md)). Next: **P17**.
+- **Software Implementation Phase**: **P17 (`PASS` — Final Automated Release Candidate: P16 hardening + privacy retention & selective deletion API/UI + 20,000-frame multi-module endurance soak; `140/140` tests green)**. GitHub Actions CI (`P02–P16`) all passing. No model checkpoint is approved yet — detectors stay honestly `MODEL_UNAVAILABLE` with zero fabricated boxes (see [IMPLEMENTATION_STATUS.md](docs/implementation/IMPLEMENTATION_STATUS.md) and [P17_REPORT.md](docs/phases/P17_REPORT.md)).
 
 ## Repository Layout
 
@@ -61,6 +61,6 @@ CamDetect/
 
 ## Limitations
 
-- Final privacy retention/selective deletion polish, 30-min live endurance soak & release readiness (`P17`) are not implemented yet.
+- Live FFmpeg RTSP decoding, live Ollama VLM inference (`127.0.0.1:11434`), 30-min physical browser webcam soak, and manual Figma Desktop import remain external/manual prerequisites (see [P17_REPORT.md](docs/phases/P17_REPORT.md) Section 8).
 - Model candidates in `docs/licensing/MODEL_ASSET_REGISTER.md` are `UNDER_EVALUATION` / `PROPOSED` — none are approved for shipping yet.
 - Physical webcam capture requires interactive browser permission via `http://127.0.0.1:4174` (deterministic synthetic replay clip works without a physical camera).

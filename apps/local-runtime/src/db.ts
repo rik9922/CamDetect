@@ -9,6 +9,7 @@ import {
   type CameraSessionState,
   type EventLifecycleState,
   type LocalAutomationActionType,
+  type PrivacyDeleteScope,
   type ZonePolygon,
 } from '@uvi/contracts';
 
@@ -1075,6 +1076,166 @@ export class UviDatabase {
     })();
     this.db.run('VACUUM;');
     return { tablesCleared: operationalTables.length };
+  }
+
+  applyRetentionPolicy(nowUtc = new Date().toISOString()): {
+    deletedEvents: number;
+    deletedSnapshots: number;
+    deletedAuditLogs: number;
+    cutoffs: { events: string; snapshots: string; audit: string };
+  } {
+    const policy = this.getPrivacyPolicy();
+    const nowMs = Date.parse(nowUtc);
+    const eventsCutoff = new Date(nowMs - policy.event_retention_days * 86_400_000).toISOString();
+    const snapshotsCutoff = new Date(nowMs - policy.snapshot_retention_days * 86_400_000).toISOString();
+    const auditCutoff = new Date(nowMs - policy.log_retention_days * 86_400_000).toISOString();
+
+    let deletedEvents = 0;
+    let deletedSnapshots = 0;
+    let deletedAuditLogs = 0;
+
+    this.db.transaction(() => {
+      deletedEvents = this.db.query('DELETE FROM events WHERE started_at_utc < ?').run(eventsCutoff).changes;
+      deletedSnapshots = this.db
+        .query('DELETE FROM analytics_snapshots WHERE bucket_end_utc < ?')
+        .run(snapshotsCutoff).changes;
+      deletedAuditLogs = this.db.query('DELETE FROM audit_logs WHERE created_at_utc < ?').run(auditCutoff).changes;
+    })();
+
+    return {
+      deletedEvents,
+      deletedSnapshots,
+      deletedAuditLogs,
+      cutoffs: { events: eventsCutoff, snapshots: snapshotsCutoff, audit: auditCutoff },
+    };
+  }
+
+  deleteSelectedData(input: {
+    scopes: PrivacyDeleteScope[];
+    olderThanDays?: number;
+    sessionId?: string;
+    category?: string;
+    correlationId: string;
+    nowUtc?: string;
+  }): { deletedByScope: Record<string, number>; totalDeleted: number } {
+    const scopes = [...new Set(input.scopes)];
+    const nowMs = Date.parse(input.nowUtc ?? new Date().toISOString());
+    const cutoff =
+      input.olderThanDays !== undefined ? new Date(nowMs - input.olderThanDays * 86_400_000).toISOString() : null;
+    const deletedByScope: Record<string, number> = {};
+    let totalDeleted = 0;
+
+    this.db.transaction(() => {
+      for (const scope of scopes) {
+        let count = 0;
+        switch (scope) {
+          case 'events': {
+            const clauses: string[] = [];
+            const params: string[] = [];
+            if (cutoff) {
+              clauses.push('started_at_utc < ?');
+              params.push(cutoff);
+            }
+            if (input.sessionId) {
+              clauses.push('session_id = ?');
+              params.push(input.sessionId);
+            }
+            if (input.category) {
+              clauses.push('category = ?');
+              params.push(input.category);
+            }
+            const where = clauses.length > 0 ? `WHERE ${clauses.join(' AND ')}` : '';
+            count = this.db.query(`DELETE FROM events ${where}`).run(...params).changes;
+            break;
+          }
+          case 'observations': {
+            const clauses: string[] = [];
+            const params: string[] = [];
+            if (cutoff) {
+              clauses.push('observed_at_utc < ?');
+              params.push(cutoff);
+            }
+            if (input.sessionId) {
+              clauses.push('session_id = ?');
+              params.push(input.sessionId);
+            }
+            const where = clauses.length > 0 ? `WHERE ${clauses.join(' AND ')}` : '';
+            count = this.db.query(`DELETE FROM visual_observations ${where}`).run(...params).changes;
+            break;
+          }
+          case 'tracks': {
+            const clauses: string[] = [];
+            const params: string[] = [];
+            if (cutoff) {
+              clauses.push('started_at_utc < ?');
+              params.push(cutoff);
+            }
+            if (input.sessionId) {
+              clauses.push('session_id = ?');
+              params.push(input.sessionId);
+            }
+            const where = clauses.length > 0 ? `WHERE ${clauses.join(' AND ')}` : '';
+            count = this.db.query(`DELETE FROM tracked_entities ${where}`).run(...params).changes;
+            break;
+          }
+          case 'snapshots': {
+            count = cutoff
+              ? this.db.query('DELETE FROM analytics_snapshots WHERE bucket_end_utc < ?').run(cutoff).changes
+              : this.db.query('DELETE FROM analytics_snapshots').run().changes;
+            break;
+          }
+          case 'automations': {
+            const exDel = cutoff
+              ? this.db.query('DELETE FROM automation_executions WHERE executed_at_utc < ?').run(cutoff).changes
+              : this.db.query('DELETE FROM automation_executions').run().changes;
+            const rDel = cutoff
+              ? this.db.query('DELETE FROM automation_rules WHERE updated_at_utc < ?').run(cutoff).changes
+              : this.db.query('DELETE FROM automation_rules').run().changes;
+            count = exDel + rDel;
+            break;
+          }
+          case 'sessions': {
+            const clauses: string[] = [];
+            const params: string[] = [];
+            if (cutoff) {
+              clauses.push('started_at_utc < ?');
+              params.push(cutoff);
+            }
+            if (input.sessionId) {
+              clauses.push('id = ?');
+              params.push(input.sessionId);
+            }
+            const where = clauses.length > 0 ? `WHERE ${clauses.join(' AND ')}` : '';
+            count = this.db.query(`DELETE FROM camera_sessions ${where}`).run(...params).changes;
+            break;
+          }
+          case 'audit': {
+            count = cutoff
+              ? this.db.query('DELETE FROM audit_logs WHERE created_at_utc < ?').run(cutoff).changes
+              : this.db.query('DELETE FROM audit_logs').run().changes;
+            break;
+          }
+          case 'settings': {
+            count = this.db.query('DELETE FROM user_settings').run().changes;
+            break;
+          }
+        }
+        deletedByScope[scope] = count;
+        totalDeleted += count;
+      }
+      this.recordAudit(input.correlationId, 'privacy.selective_delete', {
+        scopes,
+        olderThanDays: input.olderThanDays ?? null,
+        sessionId: input.sessionId ?? null,
+        category: input.category ?? null,
+        totalDeleted,
+      });
+    })();
+
+    if (totalDeleted > 0) {
+      this.db.run('VACUUM;');
+    }
+    return { deletedByScope, totalDeleted };
   }
 
   getTableCount(): number {

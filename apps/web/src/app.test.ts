@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { createWebShellServer } from './server';
 
-describe('@uvi/web (P16 Camera Studio with Multi-Camera & RTSP Gate)', () => {
+describe('@uvi/web (P17 Camera Studio — Release Candidate with Privacy Centre)', () => {
   test('serves allowlisted HTML, CSS, JS, and synthetic MP4 replay fixture with traversal protection', async () => {
     const srv = createWebShellServer(0);
     try {
@@ -70,6 +70,12 @@ describe('@uvi/web (P16 Camera Studio with Multi-Camera & RTSP Gate)', () => {
       expect(html).toContain('id="rtspStatusPill"');
       expect(html).toContain('id="multiCamSlotsList"');
       expect(html).toContain('Cross-camera identity re-ID is permanently disabled');
+      expect(html).toContain('id="privacyPanel"');
+      expect(html).toContain('id="privacyStoragePill"');
+      expect(html).toContain('id="privacyPolicyText"');
+      expect(html).toContain('id="applyRetentionBtn"');
+      expect(html).toContain('id="deleteEventsBtn"');
+      expect(html).toContain('id="wipeAllBtn"');
 
       // Never fake LIVE on initial load or include prohibited copy
       expect(html).not.toMatch(/>\s*LIVE\s*</);
@@ -104,6 +110,8 @@ describe('@uvi/web (P16 Camera Studio with Multi-Camera & RTSP Gate)', () => {
       expect(js).toContain('refreshExperiencesAndAutomations');
       expect(js).toContain('refreshAnalytics');
       expect(js).toContain('refreshMultiCamera');
+      expect(js).toContain('refreshPrivacyPolicy');
+      expect(js).toContain('runPrivacyAction');
       expect(js).toContain('Observed facts');
       expect(js).toContain('Uncertainty');
       expect(js).toContain('2D only');

@@ -578,6 +578,34 @@ export interface MultiCameraStatusSnapshot {
   note: string;
 }
 
+export const PRIVACY_DELETE_SCOPES = [
+  'events',
+  'observations',
+  'tracks',
+  'snapshots',
+  'automations',
+  'sessions',
+  'audit',
+  'settings',
+] as const;
+
+export type PrivacyDeleteScope = (typeof PRIVACY_DELETE_SCOPES)[number];
+
+export interface PrivacyPolicyUpdateRequest {
+  eventRetentionDays?: number;
+  snapshotRetentionDays?: number;
+  logRetentionDays?: number;
+  rawMediaStorageEnabled?: boolean;
+}
+
+export interface SelectiveDeleteRequest {
+  scopes: PrivacyDeleteScope[];
+  olderThanDays?: number;
+  sessionId?: string;
+  category?: string;
+  confirm: 'DELETE_SELECTED';
+}
+
 export interface WsEnvelope<T = unknown> {
   contractVersion: string;
   type: string;
@@ -834,6 +862,72 @@ export function validateRtspRegistration(input: unknown): ValidationResult {
     errors.push('licenseAcknowledged must be true before registering an RTSP source (CAM-005)');
   }
   scanForbiddenWsValues(r, errors, 'rtspRegistration');
+  return { ok: errors.length === 0, errors };
+}
+
+export function validatePrivacyPolicyUpdate(input: unknown): ValidationResult {
+  const errors: string[] = [];
+  if (!input || typeof input !== 'object' || Array.isArray(input)) {
+    return { ok: false, errors: ['PrivacyPolicyUpdate must be a plain object'] };
+  }
+  const r = input as Record<string, unknown>;
+  if (
+    r.eventRetentionDays !== undefined &&
+    (typeof r.eventRetentionDays !== 'number' || !Number.isInteger(r.eventRetentionDays) || r.eventRetentionDays < 1 || r.eventRetentionDays > 3650)
+  ) {
+    errors.push('eventRetentionDays must be an integer between 1 and 3650');
+  }
+  if (
+    r.snapshotRetentionDays !== undefined &&
+    (typeof r.snapshotRetentionDays !== 'number' || !Number.isInteger(r.snapshotRetentionDays) || r.snapshotRetentionDays < 1 || r.snapshotRetentionDays > 365)
+  ) {
+    errors.push('snapshotRetentionDays must be an integer between 1 and 365');
+  }
+  if (
+    r.logRetentionDays !== undefined &&
+    (typeof r.logRetentionDays !== 'number' || !Number.isInteger(r.logRetentionDays) || r.logRetentionDays < 1 || r.logRetentionDays > 365)
+  ) {
+    errors.push('logRetentionDays must be an integer between 1 and 365');
+  }
+  if (r.rawMediaStorageEnabled !== undefined && typeof r.rawMediaStorageEnabled !== 'boolean') {
+    errors.push('rawMediaStorageEnabled must be a boolean');
+  }
+  scanForbiddenWsValues(r, errors, 'privacyPolicyUpdate');
+  return { ok: errors.length === 0, errors };
+}
+
+export function validateSelectiveDeleteRequest(input: unknown): ValidationResult {
+  const errors: string[] = [];
+  if (!input || typeof input !== 'object' || Array.isArray(input)) {
+    return { ok: false, errors: ['SelectiveDeleteRequest must be a plain object'] };
+  }
+  const r = input as Record<string, unknown>;
+  if (r.confirm !== 'DELETE_SELECTED') {
+    errors.push('confirm must equal "DELETE_SELECTED" to execute destructive deletion (SEC-003)');
+  }
+  if (!Array.isArray(r.scopes) || r.scopes.length === 0) {
+    errors.push('scopes must be a non-empty array');
+  } else {
+    const allowed = new Set<string>(PRIVACY_DELETE_SCOPES);
+    for (const s of r.scopes) {
+      if (typeof s !== 'string' || !allowed.has(s)) {
+        errors.push(`Invalid deletion scope "${String(s)}"`);
+      }
+    }
+  }
+  if (
+    r.olderThanDays !== undefined &&
+    (typeof r.olderThanDays !== 'number' || !Number.isInteger(r.olderThanDays) || r.olderThanDays < 0 || r.olderThanDays > 3650)
+  ) {
+    errors.push('olderThanDays must be an integer between 0 and 3650');
+  }
+  if (r.sessionId !== undefined && (typeof r.sessionId !== 'string' || r.sessionId.trim().length === 0)) {
+    errors.push('sessionId must be a non-empty string when provided');
+  }
+  if (r.category !== undefined && (typeof r.category !== 'string' || r.category.trim().length === 0)) {
+    errors.push('category must be a non-empty string when provided');
+  }
+  scanForbiddenWsValues(r, errors, 'selectiveDeleteRequest');
   return { ok: errors.length === 0, errors };
 }
 

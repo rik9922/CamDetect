@@ -78,5 +78,19 @@ describe('@uvi/camera-interfaces (P16 phase-gated RTSP & multi-camera isolation)
     expect(multi.getSnapshot().activeCount).toBe(1);
     multi.registerSession({ sessionId: 'sc', sourceId: 'cam-c', adapterType: 'replay', state: 'LIVE' });
     expect(multi.getSnapshot().activeCount).toBe(2);
+
+    // P16 hardening: stopSource removes deleted camera slots and syncSessionState handles unknown sessions
+    expect(multi.stopSource('cam-b')).toBe(1);
+    expect(multi.getSnapshot().activeCount).toBe(1);
+    const synced = multi.syncSessionState({
+      sessionId: 'sd',
+      sourceId: 'cam-d',
+      adapterType: 'browser',
+      state: 'LIVE',
+    });
+    expect(synced?.state).toBe('LIVE');
+    expect(multi.getSnapshot().activeCount).toBe(2);
+    expect(multi.syncSessionState({ sessionId: 'sd', sourceId: 'cam-d', adapterType: 'browser', state: 'STOPPED' })?.state).toBe('STOPPED');
+    expect(multi.getSnapshot().activeCount).toBe(1);
   });
 });

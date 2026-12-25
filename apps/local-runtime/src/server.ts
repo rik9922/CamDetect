@@ -20,7 +20,9 @@ import {
   validateHandLandmarks,
   validateHeatmapRequest,
   validatePoseKeypoints,
+  validatePrivacyPolicyUpdate,
   validateRtspRegistration,
+  validateSelectiveDeleteRequest,
   validateTemporaryTrack,
   validateWsEnvelope,
   validateZonePolygon,
@@ -32,6 +34,7 @@ import {
   type HandLandmarks,
   type LocalAutomationActionType,
   type PoseKeypoints,
+  type PrivacyDeleteScope,
   type RuntimeHealth,
   type SpatialCalibration,
   type WsEnvelope,
@@ -268,7 +271,7 @@ export function createLocalRuntimeServer(opts: LocalRuntimeServerOptions = {}): 
     p95LatencyMs: number | null;
   } => ({
     contractVersion: CONTRACT_VERSION,
-    phase: 'P16',
+    phase: 'P17',
     activeProfile: db.getActiveProfile()?.id ?? 'balanced',
     overloaded: telemetry.overloaded,
     overloadReason: telemetry.overloadReason,
@@ -370,7 +373,7 @@ export function createLocalRuntimeServer(opts: LocalRuntimeServerOptions = {}): 
         return Response.json(
           {
             contractVersion: CONTRACT_VERSION,
-            phase: 'P16',
+            phase: 'P17',
             platform: process.platform,
             arch: process.arch,
             bunVersion: Bun.version,
@@ -401,6 +404,16 @@ export function createLocalRuntimeServer(opts: LocalRuntimeServerOptions = {}): 
         if (!body.ok) return Response.json({ error: body.error }, { status: body.status, headers: corsHeaders });
         if (!isPlainObject(body.data)) {
           return Response.json({ error: 'Camera payload must be a JSON object.' }, { status: 400, headers: corsHeaders });
+        }
+        const camRaw = validateWsEnvelope({
+          contractVersion: CONTRACT_VERSION,
+          type: 'camera.upsert',
+          correlationId,
+          sentAtUtc: new Date().toISOString(),
+          payload: body.data,
+        });
+        if (!camRaw.ok) {
+          return Response.json({ error: camRaw.errors.join('; ') }, { status: 400, headers: corsHeaders });
         }
         const id = typeof body.data.id === 'string' ? body.data.id.trim() : '';
         const name = typeof body.data.name === 'string' ? body.data.name.trim() : '';
@@ -493,8 +506,9 @@ export function createLocalRuntimeServer(opts: LocalRuntimeServerOptions = {}): 
         if (!deleted) {
           return Response.json({ error: `Camera "${camId}" not found.` }, { status: 404, headers: corsHeaders });
         }
-        db.recordAudit(correlationId, 'camera.deleted', { cameraId: camId });
-        return Response.json({ deleted: true, cameraId: camId }, { headers: corsHeaders });
+        const clearedSlots = multiCamera.stopSource(camId);
+        db.recordAudit(correlationId, 'camera.deleted', { cameraId: camId, clearedSlots });
+        return Response.json({ deleted: true, cameraId: camId, clearedSlots }, { headers: corsHeaders });
       }
 
       if (req.method === 'GET' && url.pathname === '/api/v1/sessions') {
@@ -576,7 +590,15 @@ export function createLocalRuntimeServer(opts: LocalRuntimeServerOptions = {}): 
         if (!updated) {
           return Response.json({ error: `Session "${sessionId}" not found.` }, { status: 404, headers: corsHeaders });
         }
-        multiCamera.updateSessionState(updated.id, updated.state as CameraSessionState);
+        const camForSess = db.getCamera(updated.source_id);
+        multiCamera.syncSessionState({
+          sessionId: updated.id,
+          sourceId: updated.source_id,
+          adapterType: camForSess?.adapter_type ?? 'browser',
+          state: updated.state as CameraSessionState,
+          isSimulatedReplay: camForSess?.adapter_type === 'replay',
+          startedAtUtc: updated.started_at_utc,
+        });
         db.recordAudit(correlationId, 'session.state_updated', {
           sessionId: updated.id,
           state: updated.state,
@@ -828,7 +850,7 @@ export function createLocalRuntimeServer(opts: LocalRuntimeServerOptions = {}): 
         return Response.json(
           {
             contractVersion: CONTRACT_VERSION,
-            phase: 'P16',
+            phase: 'P17',
             status: approvedReady > 0 ? 'READY' : 'MODEL_UNAVAILABLE',
             modelLoaded: approvedReady > 0,
             approvedModelsCount: approvedReady,
@@ -1774,9 +1796,94 @@ export function createLocalRuntimeServer(opts: LocalRuntimeServerOptions = {}): 
         return Response.json({ policy: db.getPrivacyPolicy() }, { headers: corsHeaders });
       }
 
+      if (req.method === 'PUT' && url.pathname === '/api/v1/privacy') {
+        const deny = requireAuth();
+        if (deny) return deny;
+        const body = await readJsonBodyBounded(req);
+        if (!body.ok) return Response.json({ error: body.error }, { status: body.status, headers: corsHeaders });
+        const check = validatePrivacyPolicyUpdate(body.data);
+        if (!check.ok) {
+          return Response.json({ error: check.errors.join('; ') }, { status: 400, headers: corsHeaders });
+        }
+        const d = body.data as Record<string, unknown>;
+        if (d.rawMediaStorageEnabled === true) {
+          return Response.json(
+            { error: 'Raw media storage is disabled in this build (SEC-002). Raw footage is never saved by default.' },
+            { status: 403, headers: corsHeaders }
+          );
+        }
+        const policy = db.updatePrivacyPolicy({
+          eventRetentionDays: typeof d.eventRetentionDays === 'number' ? d.eventRetentionDays : undefined,
+          snapshotRetentionDays: typeof d.snapshotRetentionDays === 'number' ? d.snapshotRetentionDays : undefined,
+          logRetentionDays: typeof d.logRetentionDays === 'number' ? d.logRetentionDays : undefined,
+          rawMediaStorageEnabled: false,
+        });
+        db.recordAudit(correlationId, 'privacy.policy_updated', {
+          eventRetentionDays: policy.event_retention_days,
+          snapshotRetentionDays: policy.snapshot_retention_days,
+          logRetentionDays: policy.log_retention_days,
+        });
+        return Response.json({ policy }, { headers: corsHeaders });
+      }
+
+      if (req.method === 'POST' && url.pathname === '/api/v1/privacy/retention/apply') {
+        const deny = requireAuth();
+        if (deny) return deny;
+        const res = db.applyRetentionPolicy();
+        db.recordAudit(correlationId, 'privacy.retention_applied', {
+          deletedEvents: res.deletedEvents,
+          deletedSnapshots: res.deletedSnapshots,
+          deletedAuditLogs: res.deletedAuditLogs,
+        });
+        return Response.json({ applied: true, ...res }, { headers: corsHeaders });
+      }
+
+      if (req.method === 'POST' && url.pathname === '/api/v1/privacy/delete') {
+        const deny = requireAuth();
+        if (deny) return deny;
+        const body = await readJsonBodyBounded(req);
+        if (!body.ok) return Response.json({ error: body.error }, { status: body.status, headers: corsHeaders });
+        const check = validateSelectiveDeleteRequest(body.data);
+        if (!check.ok) {
+          return Response.json({ error: check.errors.join('; ') }, { status: 400, headers: corsHeaders });
+        }
+        const d = body.data as {
+          scopes: PrivacyDeleteScope[];
+          olderThanDays?: number;
+          sessionId?: string;
+          category?: string;
+        };
+        const res = db.deleteSelectedData({
+          scopes: d.scopes,
+          olderThanDays: d.olderThanDays,
+          sessionId: d.sessionId?.trim(),
+          category: d.category?.trim(),
+          correlationId,
+        });
+        if (d.scopes.includes('events') && d.olderThanDays === undefined && !d.sessionId && !d.category) {
+          eventEngine.reset();
+        }
+        if (d.scopes.includes('automations') && d.olderThanDays === undefined) {
+          automationEngine.reset();
+        }
+        if (d.scopes.includes('sessions') && d.olderThanDays === undefined && !d.sessionId) {
+          multiCamera.stopAll();
+        }
+        broadcast('privacy.data_deleted', correlationId, res);
+        return Response.json({ deleted: true, ...res }, { headers: corsHeaders });
+      }
+
       if (req.method === 'POST' && url.pathname === '/api/v1/privacy/wipe') {
         const deny = requireAuth();
         if (deny) return deny;
+        const body = await readJsonBodyBounded(req);
+        if (!body.ok) return Response.json({ error: body.error }, { status: body.status, headers: corsHeaders });
+        if (isPlainObject(body.data) && body.data.confirm !== undefined && body.data.confirm !== 'WIPE_ALL_LOCAL_DATA') {
+          return Response.json(
+            { error: 'confirm must equal "WIPE_ALL_LOCAL_DATA" when provided (SEC-003).' },
+            { status: 400, headers: corsHeaders }
+          );
+        }
         const res = db.wipeAllLocalData(correlationId);
         eventEngine.reset();
         experienceManager.stopAll();
@@ -1877,7 +1984,7 @@ export function createLocalRuntimeServer(opts: LocalRuntimeServerOptions = {}): 
     },
   });
 
-  logger.info('Local runtime listening', { host: cfg.host, port: server.port, phase: 'P16' });
+  logger.info('Local runtime listening', { host: cfg.host, port: server.port, phase: 'P17' });
 
   return {
     server,

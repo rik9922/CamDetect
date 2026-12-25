@@ -14,7 +14,7 @@ describe('@uvi/local-runtime (P03 control plane & security)', () => {
       expect(res.headers.get('access-control-allow-origin')).toBe('http://127.0.0.1:4174');
       const data = (await res.json()) as Record<string, unknown>;
       expect(data.contractVersion).toBe(CONTRACT_VERSION);
-      expect(data.phase).toBe('P16');
+      expect(data.phase).toBe('P17');
       expect(data.bindAddress).toBe('127.0.0.1');
       expect(data.rawVideoStored).toBe(false);
 
@@ -317,7 +317,7 @@ describe('@uvi/local-runtime (P03 control plane & security)', () => {
       const detRes = await fetch(`http://127.0.0.1:${h.port}/api/v1/detections/status`);
       expect(detRes.status).toBe(200);
       const det = (await detRes.json()) as any;
-      expect(det.phase).toBe('P16');
+      expect(det.phase).toBe('P17');
       expect(det.status).toBe('MODEL_UNAVAILABLE');
       expect(det.modelLoaded).toBe(false);
       expect(det.approvedModelsCount).toBe(0);
@@ -1457,8 +1457,95 @@ describe('@uvi/local-runtime (P03 control plane & security)', () => {
       const st2 = (await fetch(`http://127.0.0.1:${h2.port}/api/v1/multi-camera/status`).then((r) => r.json())) as any;
       expect(st2.activeCount).toBe(2);
       expect(st2.crossCameraReIdEnabled).toBe(false);
+
+      // P16 hardening: deleting a LIVE camera clears its multiCamera slot
+      const delLive = (await fetch(`http://127.0.0.1:${h2.port}/api/v1/cameras/rtsp-1`, {
+        method: 'DELETE',
+        headers: h2Headers,
+      }).then((r) => r.json())) as any;
+      expect(delLive.clearedSlots).toBe(1);
+      const stAfter = (await fetch(`http://127.0.0.1:${h2.port}/api/v1/multi-camera/status`).then((r) => r.json())) as any;
+      expect(stAfter.activeCount).toBe(1);
     } finally {
       await h2.stop();
+    }
+  });
+
+  test('P17: privacy retention policy update, raw-media disable gate, retention sweep & selective deletion', async () => {
+    const h = createLocalRuntimeServer({ portOverride: 0 });
+    const headers = { 'x-uvi-token': h.pairingToken, 'content-type': 'application/json' };
+    try {
+      // Raw media storage remains blocked (403)
+      const rawEnable = await fetch(`http://127.0.0.1:${h.port}/api/v1/privacy`, {
+        method: 'PUT',
+        headers,
+        body: JSON.stringify({ rawMediaStorageEnabled: true }),
+      });
+      expect(rawEnable.status).toBe(403);
+
+      // Update retention days
+      const upd = await fetch(`http://127.0.0.1:${h.port}/api/v1/privacy`, {
+        method: 'PUT',
+        headers,
+        body: JSON.stringify({ eventRetentionDays: 14, snapshotRetentionDays: 5, logRetentionDays: 10 }),
+      });
+      expect(upd.status).toBe(200);
+      const policy = ((await upd.json()) as any).policy;
+      expect(policy.event_retention_days).toBe(14);
+      expect(policy.raw_media_storage_enabled).toBe(0);
+
+      // Seed one event and verify selective delete requires explicit confirm string
+      const sessId = ((await fetch(`http://127.0.0.1:${h.port}/api/v1/sessions`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ sourceId: 'replay-synthetic' }),
+      }).then((r) => r.json())) as any).session.id as string;
+      await fetch(`http://127.0.0.1:${h.port}/api/v1/events/ingest`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          sessionId: sessId,
+          sourceId: 'replay-synthetic',
+          eventType: 'gesture.open_palm',
+          category: 'gesture',
+          summary: 'Open palm detected',
+          frameId: 1,
+          moduleId: 'hands-gestures',
+          modelVersion: 'builtin-1.0.0',
+          monotonicMs: 100,
+        }),
+      });
+
+      const unconfirmed = await fetch(`http://127.0.0.1:${h.port}/api/v1/privacy/delete`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ scopes: ['events'], confirm: 'NO' }),
+      });
+      expect(unconfirmed.status).toBe(400);
+
+      const retRes = await fetch(`http://127.0.0.1:${h.port}/api/v1/privacy/retention/apply`, {
+        method: 'POST',
+        headers,
+      });
+      expect(retRes.status).toBe(200);
+
+      const delRes = (await fetch(`http://127.0.0.1:${h.port}/api/v1/privacy/delete`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ scopes: ['events'], category: 'gesture', confirm: 'DELETE_SELECTED' }),
+      }).then((r) => r.json())) as any;
+      expect(delRes.deleted).toBe(true);
+      expect(delRes.deletedByScope.events).toBe(1);
+
+      // Optional confirm guard on wipe
+      const badWipe = await fetch(`http://127.0.0.1:${h.port}/api/v1/privacy/wipe`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ confirm: 'WRONG' }),
+      });
+      expect(badWipe.status).toBe(400);
+    } finally {
+      await h.stop();
     }
   });
 

@@ -134,3 +134,11 @@ All notable changes to Universal Visual Intelligence (UVI) are documented here.
 - Added `sanitizeRtspEndpoint()`, `RtspCameraAdapter`, and `MultiCameraCoordinator` in `@uvi/camera-interfaces` (both phase-gated off by default; `crossCameraReIdEnabled: false`).
 - Exposed `redacted_endpoint` and `deleteCamera()` on `UviDatabase`, added `/api/v1/multi-camera/status`, `GET`/`DELETE /api/v1/cameras/:id`, gated session activation (`409`), bumped `phase: 'P16'`, and added live Studio **Multi-Camera & RTSP** panel (`#multiCameraPanel`).
 - Verified end-to-end via `/opt/homebrew/bin/bun install --frozen-lockfile --dry-run && /opt/homebrew/bin/bun run verify` (`136/136` tests green) plus stock Python `3.12` stdlib check (`22 ok, 1 skipped`).
+
+### Added — P17 (P16 Hardening, Privacy Retention/Selective Deletion, Endurance Soak & Release Candidate)
+- Hardened P16: added `MultiCameraCoordinator.stopSource()` & `syncSessionState()`, `FRM-004` check on `POST /api/v1/cameras`, and ghost-slot cleanup on `DELETE /api/v1/cameras/:id`.
+- Extended `@uvi/contracts` with `PRIVACY_DELETE_SCOPES`, `validatePrivacyPolicyUpdate()`, and `validateSelectiveDeleteRequest()`.
+- Added `UviDatabase.applyRetentionPolicy()` & `deleteSelectedData()`, `PUT /api/v1/privacy` (`403` on `rawMediaStorageEnabled: true`), `POST /api/v1/privacy/retention/apply`, `POST /api/v1/privacy/delete` (`confirm: "DELETE_SELECTED"`), optional wipe confirmation guard, and `phase: 'P17'`.
+- Added 20,000-frame multi-module endurance soak (`apps/local-runtime/src/endurance.test.ts` — `58.78 ms`, bounded queue/trajectories/heap, `0` transient confirmations).
+- Added live Studio **Privacy Centre** panel (`#privacyPanel`) with explicit confirmation & in-memory token reuse.
+- Verified end-to-end via `/opt/homebrew/bin/bun install --frozen-lockfile --dry-run && /opt/homebrew/bin/bun run verify` (`140/140` tests green) plus stock Python `3.12` stdlib check (`22 ok, 1 skipped`).

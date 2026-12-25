@@ -13,6 +13,10 @@
   const AUTOMATION_EXECUTIONS_URL = 'http://127.0.0.1:4310/api/v1/automations/executions';
   const ANALYTICS_SUMMARY_URL = 'http://127.0.0.1:4310/api/v1/analytics/summary';
   const MULTI_CAMERA_STATUS_URL = 'http://127.0.0.1:4310/api/v1/multi-camera/status';
+  const PRIVACY_URL = 'http://127.0.0.1:4310/api/v1/privacy';
+  const PRIVACY_RETENTION_APPLY_URL = 'http://127.0.0.1:4310/api/v1/privacy/retention/apply';
+  const PRIVACY_DELETE_URL = 'http://127.0.0.1:4310/api/v1/privacy/delete';
+  const PRIVACY_WIPE_URL = 'http://127.0.0.1:4310/api/v1/privacy/wipe';
   const SVG_NS = 'http://www.w3.org/2000/svg';
   const PROHIBITED_LABELS = new Set([
     'identity', 'face_id', 'person_name', 'emotion', 'mood', 'smiling', 'happy',
@@ -113,6 +117,12 @@
     multiCamStatusPill: document.getElementById('multiCamStatusPill'),
     rtspStatusPill: document.getElementById('rtspStatusPill'),
     multiCamSlotsList: document.getElementById('multiCamSlotsList'),
+    privacyStoragePill: document.getElementById('privacyStoragePill'),
+    privacyPolicyText: document.getElementById('privacyPolicyText'),
+    applyRetentionBtn: document.getElementById('applyRetentionBtn'),
+    deleteEventsBtn: document.getElementById('deleteEventsBtn'),
+    wipeAllBtn: document.getElementById('wipeAllBtn'),
+    privacyStatusMsg: document.getElementById('privacyStatusMsg'),
   };
 
   const ctx = els.canvas.getContext('2d', { willReadFrequently: false });
@@ -1318,6 +1328,54 @@
     }
   }
 
+  async function refreshPrivacyPolicy() {
+    if (!els.privacyPolicyText) return;
+    try {
+      const res = await fetch(PRIVACY_URL, { cache: 'no-store' });
+      if (!res.ok) return;
+      const data = await res.json();
+      const p = data && data.policy ? data.policy : null;
+      if (!p) return;
+      els.privacyPolicyText.textContent = `Events: ${p.event_retention_days} days · Snapshots: ${p.snapshot_retention_days} days · Logs: ${p.log_retention_days} days`;
+      if (els.privacyStoragePill) {
+        els.privacyStoragePill.textContent = p.raw_media_storage_enabled ? 'Raw Video: Opt-In' : 'Raw Video: Never Saved';
+      }
+    } catch {
+      // keep default text when offline
+    }
+  }
+
+  async function runPrivacyAction(url, bodyObj, confirmText) {
+    if (!els.privacyStatusMsg) return;
+    const token = els.aiTokenInput ? els.aiTokenInput.value.trim() : '';
+    if (!token) {
+      els.privacyStatusMsg.textContent = 'Enter your local pairing token (x-uvi-token) in the AI Companion panel first.';
+      return;
+    }
+    if (confirmText && !window.confirm(confirmText)) return;
+    try {
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-uvi-token': token },
+        body: JSON.stringify(bodyObj),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        els.privacyStatusMsg.textContent = data && data.error ? `Error: ${data.error}` : `Failed (HTTP ${res.status}).`;
+        return;
+      }
+      els.privacyStatusMsg.textContent = data.wiped
+        ? `Local wipe completed (${data.tablesCleared} tables cleared).`
+        : data.applied
+          ? `Retention applied (events: ${data.deletedEvents}, snapshots: ${data.deletedSnapshots}, logs: ${data.deletedAuditLogs}).`
+          : `Selective delete completed (${data.totalDeleted} row(s) deleted).`;
+      await refreshEvents();
+      await refreshAnalytics();
+    } catch {
+      els.privacyStatusMsg.textContent = 'Local runtime unreachable at http://127.0.0.1:4310.';
+    }
+  }
+
   async function pollRuntimeHealth() {
     try {
       const res = await fetch(RUNTIME_HEALTH_URL, { cache: 'no-store' });
@@ -1373,6 +1431,7 @@
     await refreshExperiencesAndAutomations();
     await refreshAnalytics();
     await refreshMultiCamera();
+    await refreshPrivacyPolicy();
 
     if (els.aiStatusPill) {
       try {
@@ -1457,6 +1516,9 @@
   els.eventStateFilter?.addEventListener('change', () => void refreshEvents());
   els.eventCategoryFilter?.addEventListener('change', () => void refreshEvents());
   els.eventSearchInput?.addEventListener('input', () => void refreshEvents());
+  els.applyRetentionBtn?.addEventListener('click', () => void runPrivacyAction(PRIVACY_RETENTION_APPLY_URL, {}, 'Apply configured retention cutoffs and prune expired local records?'));
+  els.deleteEventsBtn?.addEventListener('click', () => void runPrivacyAction(PRIVACY_DELETE_URL, { scopes: ['events'], confirm: 'DELETE_SELECTED' }, 'Delete all local event records and evidence? This cannot be undone.'));
+  els.wipeAllBtn?.addEventListener('click', () => void runPrivacyAction(PRIVACY_WIPE_URL, { confirm: 'WIPE_ALL_LOCAL_DATA' }, 'Wipe ALL local UVI operational data? This cannot be undone.'));
   els.aiAskBtn?.addEventListener('click', () => void askAiCompanion());
   els.aiQuestionInput?.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') void askAiCompanion();

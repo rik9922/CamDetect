@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Universal Visual Intelligence — Live Camera Studio (P16)</title>
+  <title>Universal Visual Intelligence — Live Camera Studio (P17)</title>
   <link rel="stylesheet" href="/styles.css" />
 </head>
 <body>
@@ -59,6 +59,10 @@
           <span>Multi-Camera</span>
           <span class="nav-tag">P16</span>
         </a>
+        <a href="#privacyPanel" class="nav-item">
+          <span>Privacy Centre</span>
+          <span class="nav-tag">P17</span>
+        </a>
       </nav>
     </div>
 
@@ -67,7 +71,7 @@
         <span id="sidebarRuntimeDot" class="dot"></span>
         <span id="sidebarRuntimeText">Checking local runtime…</span>
       </div>
-      <div>127.0.0.1 loopback · Zero cloud<br />UVI v0.1.0 · P16 Multi-Camera &amp; RTSP</div>
+      <div>127.0.0.1 loopback · Zero cloud<br />UVI v0.1.0 · P17 Release Candidate</div>
     </div>
   </aside>
 
@@ -414,6 +418,24 @@
           <ul id="multiCamSlotsList" class="events-list">
             <li class="events-empty">No concurrent sessions active. Single-camera mode active by default.</li>
           </ul>
+        </section>
+
+        <section id="privacyPanel" class="card" aria-label="Privacy Centre">
+          <div class="card-header">
+            <h2>Privacy Centre</h2>
+            <span id="privacyStoragePill" class="pill pill-privacy">Raw Video: Never Saved</span>
+          </div>
+          <p class="subtle" id="privacyPolicyText">
+            Events: — days · Snapshots: — days · Logs: — days
+          </p>
+          <div class="action-bar" style="margin-top: 8px;">
+            <button id="applyRetentionBtn" type="button" class="btn-ghost">Apply Retention</button>
+            <button id="deleteEventsBtn" type="button" class="btn-danger">Delete Events</button>
+            <button id="wipeAllBtn" type="button" class="btn-danger">Wipe All Data</button>
+          </div>
+          <p class="footer-note" id="privacyStatusMsg" style="margin-top: 8px;">
+            Destructive actions require confirmation and your in-memory local pairing token (x-uvi-token).
+          </p>
         </section>
 
         <section class="card">

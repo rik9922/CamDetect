@@ -6,7 +6,9 @@ import {
   validateAutomationRuleCreate,
   validateFrameMetadata,
   validateHeatmapRequest,
+  validatePrivacyPolicyUpdate,
   validateRtspRegistration,
+  validateSelectiveDeleteRequest,
   validateGroundedCommentary,
   validateHandLandmarks,
   validateModelManifest,
@@ -313,6 +315,21 @@ describe('@uvi/contracts v1.0.0', () => {
         endpoint: 'rtsp://192.168.1.20/stream1\r\nInjected',
         licenseAcknowledged: true,
       }).ok
+    ).toBe(false);
+  });
+
+  test('validates PrivacyPolicyUpdate & SelectiveDeleteRequest (SEC-003/FRM-004)', () => {
+    expect(validatePrivacyPolicyUpdate({ eventRetentionDays: 14, snapshotRetentionDays: 7, logRetentionDays: 14 }).ok).toBe(true);
+    expect(validatePrivacyPolicyUpdate({ eventRetentionDays: 0 }).ok).toBe(false);
+    expect(validatePrivacyPolicyUpdate({ logRetentionDays: 999 }).ok).toBe(false);
+    expect(
+      validateSelectiveDeleteRequest({ scopes: ['events', 'snapshots'], olderThanDays: 7, confirm: 'DELETE_SELECTED' }).ok
+    ).toBe(true);
+    expect(validateSelectiveDeleteRequest({ scopes: ['events'], confirm: 'NOPE' }).ok).toBe(false);
+    expect(validateSelectiveDeleteRequest({ scopes: ['raw_sql'], confirm: 'DELETE_SELECTED' }).ok).toBe(false);
+    expect(validateSelectiveDeleteRequest({ scopes: [], confirm: 'DELETE_SELECTED' }).ok).toBe(false);
+    expect(
+      validateSelectiveDeleteRequest({ scopes: ['events'], confirm: 'DELETE_SELECTED', imageBase64: 'AAAA' }).ok
     ).toBe(false);
   });
 });

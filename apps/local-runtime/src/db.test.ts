@@ -228,6 +228,76 @@ describe('UviDatabase (SQLite 3 WAL persistence)', () => {
     }
   });
 
+  test('enforces retention policy and selective deletion across scopes without touching unrelated rows (P17)', () => {
+    const db = new UviDatabase(':memory:');
+    try {
+      const s = db.createSession({ sourceId: 'replay-synthetic' });
+      db.updatePrivacyPolicy({ eventRetentionDays: 7, snapshotRetentionDays: 7, logRetentionDays: 7 });
+
+      // Old event & fresh event
+      const oldEv = db.createEvent({
+        sessionId: s.id,
+        sourceId: 'replay-synthetic',
+        eventType: 'gesture.open_palm',
+        category: 'gesture',
+        summary: 'Old gesture',
+        startedAtUtc: '2026-12-01T00:00:00.000Z',
+      });
+      const newMotion = db.createEvent({
+        sessionId: s.id,
+        sourceId: 'replay-synthetic',
+        eventType: 'zone.entered',
+        category: 'motion',
+        summary: 'Fresh motion',
+        startedAtUtc: '2026-12-24T00:00:00.000Z',
+      });
+      const newGesture = db.createEvent({
+        sessionId: s.id,
+        sourceId: 'replay-synthetic',
+        eventType: 'gesture.thumbs_up',
+        category: 'gesture',
+        summary: 'Fresh gesture',
+        startedAtUtc: '2026-12-24T00:00:00.000Z',
+      });
+
+      // Old snapshot & fresh snapshot
+      db.saveAnalyticsSnapshot({
+        sourceId: 'replay-synthetic',
+        bucketStartUtc: '2026-12-01T00:00:00.000Z',
+        bucketEndUtc: '2026-12-01T01:00:00.000Z',
+        sampleSize: 1,
+        coverageRatio: 1,
+        metrics: {},
+      });
+      db.saveAnalyticsSnapshot({
+        sourceId: 'replay-synthetic',
+        bucketStartUtc: '2026-12-24T00:00:00.000Z',
+        bucketEndUtc: '2026-12-24T01:00:00.000Z',
+        sampleSize: 2,
+        coverageRatio: 1,
+        metrics: {},
+      });
+
+      const ret = db.applyRetentionPolicy('2026-12-25T12:00:00.000Z');
+      expect(ret.deletedEvents).toBe(1);
+      expect(ret.deletedSnapshots).toBe(1);
+      expect(db.getEvent(oldEv.id)).toBeNull();
+      expect(db.listAnalyticsSnapshots().length).toBe(1);
+
+      // Selective delete only category='gesture'
+      const sel = db.deleteSelectedData({
+        scopes: ['events'],
+        category: 'gesture',
+        correlationId: 'c-sel',
+      });
+      expect(sel.deletedByScope.events).toBe(1);
+      expect(db.getEvent(newGesture.id)).toBeNull();
+      expect(db.getEvent(newMotion.id)).not.toBeNull();
+    } finally {
+      db.close();
+    }
+  });
+
   test('wipeAllLocalData clears operational tables, runs VACUUM, and keeps one redacted audit record', () => {
     const db = new UviDatabase(':memory:');
     try {
