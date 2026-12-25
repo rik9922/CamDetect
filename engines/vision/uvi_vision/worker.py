@@ -1,13 +1,82 @@
 #!/usr/bin/env python3
-"""Isolated UVI Python vision worker speaking bounded JSON-lines over stdio (P03)."""
+"""Isolated UVI Python vision worker speaking bounded JSON-lines over stdio (P03/P05)."""
+from datetime import datetime, timezone
 import json
+import math
 import sys
-from typing import Any, Dict, Tuple
+import time
+from typing import Any, Dict, Optional, Tuple
 
 from uvi_vision.health import get_vision_capabilities
 
 MAX_LINE_BYTES = 65_536
-FORBIDDEN_KEYS = {"framebytes", "imagebase64", "rawframe", "videoblob", "pixelbuffer"}
+FORBIDDEN_KEYS = {
+    "framebytes",
+    "imagebase64",
+    "rawframe",
+    "videoblob",
+    "dataurl",
+    "pixelbuffer",
+}
+
+
+def _find_forbidden_media(value: Any, path: str = "msg") -> Optional[str]:
+    """Recursively reject embedded raw frame/image/video keys or data URLs (FRM-004)."""
+    if isinstance(value, str):
+        lowered = value.lower()
+        if lowered.startswith("data:image/") or lowered.startswith("data:video/"):
+            return f"{path}: embedded media data URL is forbidden in stdio IPC (FRM-004)."
+        return None
+    if isinstance(value, list):
+        for idx, item in enumerate(value):
+            hit = _find_forbidden_media(item, f"{path}[{idx}]")
+            if hit:
+                return hit
+        return None
+    if isinstance(value, dict):
+        for k, v in value.items():
+            key_str = str(k)
+            if key_str.lower() in FORBIDDEN_KEYS:
+                return f"{path}.{key_str}: forbidden raw media key '{key_str}' in stdio IPC message (FRM-004)."
+            hit = _find_forbidden_media(v, f"{path}.{key_str}")
+            if hit:
+                return hit
+    return None
+
+
+def _validate_iso_timestamp(value: Any) -> bool:
+    if not isinstance(value, str) or not value.strip():
+        return False
+    candidate = value.strip()
+    if candidate.endswith("Z"):
+        candidate = candidate[:-1] + "+00:00"
+    try:
+        datetime.fromisoformat(candidate)
+        return True
+    except ValueError:
+        return False
+
+
+def _is_positive_int(value: Any) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool) and value > 0
+
+
+def _validate_analyze_meta_payload(payload: Any) -> Optional[str]:
+    if not isinstance(payload, dict):
+        return "analyze_meta payload must be a JSON object."
+    for key in ("sessionId", "sourceId"):
+        val = payload.get(key)
+        if not isinstance(val, str) or not val.strip():
+            return f"analyze_meta payload.{key} must be a non-empty string."
+    for key in ("frameId", "width", "height"):
+        if not _is_positive_int(payload.get(key)):
+            return f"analyze_meta payload.{key} must be a positive integer."
+    mono = payload.get("monotonicMs")
+    if isinstance(mono, bool) or not isinstance(mono, (int, float)) or not math.isfinite(mono) or mono < 0:
+        return "analyze_meta payload.monotonicMs must be a finite non-negative number."
+    if not _validate_iso_timestamp(payload.get("capturedAtUtc")):
+        return "analyze_meta payload.capturedAtUtc must be a valid ISO timestamp."
+    return None
 
 
 def handle_message(msg: Dict[str, Any]) -> Tuple[Dict[str, Any], bool]:
@@ -15,21 +84,36 @@ def handle_message(msg: Dict[str, Any]) -> Tuple[Dict[str, Any], bool]:
     req_id = msg.get("id")
     cmd = msg.get("cmd")
 
-    for k in msg.keys():
-        if str(k).lower() in FORBIDDEN_KEYS:
-            return (
-                {
-                    "id": req_id,
-                    "ok": False,
-                    "error": f"Forbidden raw media key '{k}' in stdio IPC message (FRM-004).",
-                },
-                False,
-            )
+    forbidden = _find_forbidden_media(msg)
+    if forbidden:
+        return ({"id": req_id, "ok": False, "error": forbidden}, False)
 
     if cmd == "ping":
         return ({"id": req_id, "ok": True, "result": {"status": "pong"}}, False)
     if cmd == "capabilities":
         return ({"id": req_id, "ok": True, "result": get_vision_capabilities()}, False)
+    if cmd == "analyze_meta":
+        started = time.perf_counter()
+        payload = msg.get("payload")
+        err = _validate_analyze_meta_payload(payload)
+        if err:
+            return ({"id": req_id, "ok": False, "error": err}, False)
+        elapsed_ms = round((time.perf_counter() - started) * 1000.0, 4)
+        return (
+            {
+                "id": req_id,
+                "ok": True,
+                "result": {
+                    "frameId": payload["frameId"],
+                    "sessionId": payload["sessionId"],
+                    "processedAtUtc": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
+                    "elapsedMs": elapsed_ms,
+                    "detections": [],
+                    "modelsLoaded": False,
+                },
+            },
+            False,
+        )
     if cmd == "shutdown":
         return ({"id": req_id, "ok": True, "result": {"status": "stopping"}}, True)
 

@@ -23,13 +23,83 @@ class TestVisionWorker(unittest.TestCase):
         self.assertTrue(resp3["ok"])
         self.assertTrue(stop3)
 
-    def test_rejects_unknown_command_and_raw_media_keys(self) -> None:
+    def test_rejects_unknown_command_and_nested_raw_media(self) -> None:
         bad_cmd, _ = handle_message({"id": "4", "cmd": "shell_exec"})
         self.assertFalse(bad_cmd["ok"])
 
         bad_frame, _ = handle_message({"id": "5", "cmd": "ping", "imageBase64": "AAAA"})
         self.assertFalse(bad_frame["ok"])
         self.assertIn("FRM-004", bad_frame["error"])
+
+        nested_key, _ = handle_message(
+            {"id": "6", "cmd": "analyze_meta", "payload": {"meta": [{"pixelBuffer": "123"}]}}
+        )
+        self.assertFalse(nested_key["ok"])
+        self.assertIn("FRM-004", nested_key["error"])
+
+        nested_data_url, _ = handle_message(
+            {"id": "7", "cmd": "analyze_meta", "payload": {"preview": "data:image/png;base64,AAA"}}
+        )
+        self.assertFalse(nested_data_url["ok"])
+        self.assertIn("FRM-004", nested_data_url["error"])
+
+    def test_analyze_meta_valid_and_malformed(self) -> None:
+        ok_resp, should_exit = handle_message(
+            {
+                "id": "8",
+                "cmd": "analyze_meta",
+                "payload": {
+                    "sessionId": "sess-1",
+                    "sourceId": "replay-synthetic",
+                    "frameId": 1,
+                    "width": 1280,
+                    "height": 720,
+                    "capturedAtUtc": "2026-12-25T11:00:00.000Z",
+                    "monotonicMs": 100.5,
+                },
+            }
+        )
+        self.assertTrue(ok_resp["ok"])
+        self.assertFalse(should_exit)
+        self.assertEqual(ok_resp["result"]["frameId"], 1)
+        self.assertEqual(ok_resp["result"]["sessionId"], "sess-1")
+        self.assertEqual(ok_resp["result"]["detections"], [])
+        self.assertFalse(ok_resp["result"]["modelsLoaded"])
+        self.assertGreaterEqual(ok_resp["result"]["elapsedMs"], 0.0)
+
+        for bad_payload in (
+            None,
+            [],
+            {
+                "sessionId": "sess-1",
+                "sourceId": "replay-synthetic",
+                "frameId": 0,
+                "width": 1280,
+                "height": 720,
+                "capturedAtUtc": "2026-12-25T11:00:00.000Z",
+                "monotonicMs": 10.0,
+            },
+            {
+                "sessionId": "sess-1",
+                "sourceId": "replay-synthetic",
+                "frameId": 2,
+                "width": 1280,
+                "height": 720,
+                "capturedAtUtc": "not-a-timestamp",
+                "monotonicMs": 10.0,
+            },
+            {
+                "sessionId": "sess-1",
+                "sourceId": "replay-synthetic",
+                "frameId": 2,
+                "width": 1280,
+                "height": 720,
+                "capturedAtUtc": "2026-12-25T11:00:00.000Z",
+                "monotonicMs": -5,
+            },
+        ):
+            bad_resp, _ = handle_message({"id": "9", "cmd": "analyze_meta", "payload": bad_payload})
+            self.assertFalse(bad_resp["ok"])
 
 
 if __name__ == "__main__":
