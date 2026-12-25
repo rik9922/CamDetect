@@ -1,5 +1,11 @@
 import { LocalAiCompanion, SUGGESTED_AI_PROMPTS } from '@uvi/ai-companion';
 import {
+  computeAnalyticsSummary,
+  computeSpatialHeatmap,
+  formatAnalyticsReportCsv,
+  type AnalyticsEventRecord,
+} from '@uvi/analytics';
+import {
   ExperienceManager,
   SafeAutomationEngine,
   type AutomationEventInput,
@@ -11,6 +17,7 @@ import {
   validateAiQuestionRequest,
   validateAutomationRuleCreate,
   validateHandLandmarks,
+  validateHeatmapRequest,
   validatePoseKeypoints,
   validateTemporaryTrack,
   validateWsEnvelope,
@@ -217,6 +224,28 @@ export function createLocalRuntimeServer(opts: LocalRuntimeServerOptions = {}): 
     }
   };
 
+  const buildAnalyticsSummary = (sourceId?: string, sessionId?: string, bucketMinutes = 60) => {
+    const safeMin = Number.isFinite(bucketMinutes) ? Math.max(1, Math.min(1440, Math.floor(bucketMinutes))) : 60;
+    const rows = db.listEventsFiltered({ sourceId, sessionId, limit: 500 });
+    const records: AnalyticsEventRecord[] = rows.map((r) => ({
+      id: r.id,
+      sourceId: r.source_id,
+      zoneId: r.zone_id,
+      eventType: r.event_type,
+      category: r.category,
+      lifecycleState: r.lifecycle_state,
+      startedAtUtc: r.started_at_utc,
+      confirmedAtUtc: r.confirmed_at_utc,
+      endedAtUtc: r.ended_at_utc,
+    }));
+    const zonesById = new Map(db.listZones(sourceId).map((z) => [z.id, z.name]));
+    return computeAnalyticsSummary(records, {
+      sourceId: sourceId ?? null,
+      zonesById,
+      bucketSizeMs: safeMin * 60_000,
+    });
+  };
+
   const buildHealth = (): RuntimeHealth & {
     contractVersion: string;
     phase: string;
@@ -227,7 +256,7 @@ export function createLocalRuntimeServer(opts: LocalRuntimeServerOptions = {}): 
     p95LatencyMs: number | null;
   } => ({
     contractVersion: CONTRACT_VERSION,
-    phase: 'P14',
+    phase: 'P15',
     activeProfile: db.getActiveProfile()?.id ?? 'balanced',
     overloaded: telemetry.overloaded,
     overloadReason: telemetry.overloadReason,
@@ -329,7 +358,7 @@ export function createLocalRuntimeServer(opts: LocalRuntimeServerOptions = {}): 
         return Response.json(
           {
             contractVersion: CONTRACT_VERSION,
-            phase: 'P14',
+            phase: 'P15',
             platform: process.platform,
             arch: process.arch,
             bunVersion: Bun.version,
@@ -698,7 +727,7 @@ export function createLocalRuntimeServer(opts: LocalRuntimeServerOptions = {}): 
         return Response.json(
           {
             contractVersion: CONTRACT_VERSION,
-            phase: 'P14',
+            phase: 'P15',
             status: approvedReady > 0 ? 'READY' : 'MODEL_UNAVAILABLE',
             modelLoaded: approvedReady > 0,
             approvedModelsCount: approvedReady,
@@ -1428,6 +1457,16 @@ export function createLocalRuntimeServer(opts: LocalRuntimeServerOptions = {}): 
         if (!isPlainObject(body.data) || !isPlainObject(body.data.rule)) {
           return Response.json({ error: 'Preview payload requires a rule object.' }, { status: 400, headers: corsHeaders });
         }
+        const topRaw = validateWsEnvelope({
+          contractVersion: CONTRACT_VERSION,
+          type: 'automations.preview',
+          correlationId,
+          sentAtUtc: new Date().toISOString(),
+          payload: body.data,
+        });
+        if (!topRaw.ok) {
+          return Response.json({ error: topRaw.errors.join('; ') }, { status: 400, headers: corsHeaders });
+        }
         const rCheck = validateAutomationRuleCreate(body.data.rule);
         const rData = body.data.rule;
         const spec: AutomationRuleSpec = {
@@ -1476,7 +1515,10 @@ export function createLocalRuntimeServer(opts: LocalRuntimeServerOptions = {}): 
           return Response.json({ error: 'Preview requires either eventId or event object.' }, { status: 400, headers: corsHeaders });
         }
         const preview = automationEngine.evaluateRulePreview(spec, evInput);
-        return Response.json({ ...preview, ruleValid: rCheck.ok, ruleErrors: rCheck.errors }, { headers: corsHeaders });
+        return Response.json(
+          { ...preview, wouldExecute: preview.wouldExecute && rCheck.ok, ruleValid: rCheck.ok, ruleErrors: rCheck.errors },
+          { headers: corsHeaders }
+        );
       }
 
       if (req.method === 'GET' && url.pathname === '/api/v1/automations') {
@@ -1538,6 +1580,90 @@ export function createLocalRuntimeServer(opts: LocalRuntimeServerOptions = {}): 
         db.recordAudit(correlationId, 'automation.toggled', { ruleId: dto.id, enabled: dto.enabled });
         broadcast('automation.updated', correlationId, { rule: dto });
         return Response.json({ rule: dto }, { headers: corsHeaders });
+      }
+
+      if (req.method === 'GET' && url.pathname === '/api/v1/analytics/summary') {
+        const sourceId = url.searchParams.get('sourceId') ?? undefined;
+        const sessionId = url.searchParams.get('sessionId') ?? undefined;
+        const bucketMinutes = Number(url.searchParams.get('bucketMinutes') ?? '60');
+        const report = buildAnalyticsSummary(sourceId, sessionId, bucketMinutes);
+        return Response.json({ report }, { headers: corsHeaders });
+      }
+
+      if (req.method === 'GET' && url.pathname === '/api/v1/analytics/snapshots') {
+        const sourceId = url.searchParams.get('sourceId') ?? undefined;
+        const limitRaw = Number(url.searchParams.get('limit') ?? '50');
+        const snapshots = db.listAnalyticsSnapshots({ sourceId, limit: Number.isFinite(limitRaw) ? limitRaw : 50 });
+        return Response.json({ snapshots }, { headers: corsHeaders });
+      }
+
+      if (req.method === 'POST' && url.pathname === '/api/v1/analytics/snapshots') {
+        const deny = requireAuth();
+        if (deny) return deny;
+        const body = await readJsonBodyBounded(req);
+        if (!body.ok) return Response.json({ error: body.error }, { status: body.status, headers: corsHeaders });
+        if (!isPlainObject(body.data)) {
+          return Response.json({ error: 'Snapshot payload must be a JSON object.' }, { status: 400, headers: corsHeaders });
+        }
+        const sourceId = typeof body.data.sourceId === 'string' && body.data.sourceId.trim() ? body.data.sourceId.trim() : undefined;
+        if (sourceId && !db.getCamera(sourceId)) {
+          return Response.json({ error: `Camera source "${sourceId}" not found.` }, { status: 404, headers: corsHeaders });
+        }
+        const sessionId = typeof body.data.sessionId === 'string' && body.data.sessionId.trim() ? body.data.sessionId.trim() : undefined;
+        const bucketMinutes = typeof body.data.bucketMinutes === 'number' ? body.data.bucketMinutes : 60;
+        const report = buildAnalyticsSummary(sourceId, sessionId, bucketMinutes);
+        const snapshot = db.saveAnalyticsSnapshot({
+          sourceId: sourceId ?? null,
+          bucketStartUtc: report.windowStartUtc ?? report.generatedAtUtc,
+          bucketEndUtc: report.windowEndUtc ?? report.generatedAtUtc,
+          sampleSize: report.sampleSize,
+          coverageRatio: report.coverageRatio,
+          metrics: report as unknown as Record<string, unknown>,
+        });
+        db.recordAudit(correlationId, 'analytics.snapshot_saved', {
+          snapshotId: snapshot.id,
+          sampleSize: snapshot.sample_size,
+        });
+        return Response.json({ snapshot, report }, { status: 201, headers: corsHeaders });
+      }
+
+      if (req.method === 'POST' && url.pathname === '/api/v1/analytics/heatmap') {
+        const deny = requireAuth();
+        if (deny) return deny;
+        const body = await readJsonBodyBounded(req);
+        if (!body.ok) return Response.json({ error: body.error }, { status: body.status, headers: corsHeaders });
+        const check = validateHeatmapRequest(body.data);
+        if (!check.ok) {
+          return Response.json({ error: check.errors.join('; ') }, { status: 400, headers: corsHeaders });
+        }
+        const d = body.data as { points: Array<{ x: number; y: number }>; cols?: number; rows?: number };
+        const heatmap = computeSpatialHeatmap(d.points, { cols: d.cols, rows: d.rows });
+        return Response.json({ heatmap }, { headers: corsHeaders });
+      }
+
+      if (req.method === 'GET' && url.pathname === '/api/v1/analytics/export') {
+        const deny = requireAuth();
+        if (deny) return deny;
+        const format = (url.searchParams.get('format') ?? 'json').toLowerCase();
+        if (format !== 'json' && format !== 'csv') {
+          return Response.json({ error: 'format must be "json" or "csv".' }, { status: 400, headers: corsHeaders });
+        }
+        const sourceId = url.searchParams.get('sourceId') ?? undefined;
+        const sessionId = url.searchParams.get('sessionId') ?? undefined;
+        const bucketMinutes = Number(url.searchParams.get('bucketMinutes') ?? '60');
+        const report = buildAnalyticsSummary(sourceId, sessionId, bucketMinutes);
+        db.recordAudit(correlationId, 'analytics.exported', { format, sampleSize: report.sampleSize });
+        if (format === 'csv') {
+          return new Response(formatAnalyticsReportCsv(report), {
+            status: 200,
+            headers: {
+              ...corsHeaders,
+              'content-type': 'text/csv; charset=utf-8',
+              'content-disposition': 'attachment; filename="uvi-analytics-report.csv"',
+            },
+          });
+        }
+        return Response.json({ report }, { headers: corsHeaders });
       }
 
       if (req.method === 'GET' && url.pathname === '/api/v1/privacy') {
@@ -1646,7 +1772,7 @@ export function createLocalRuntimeServer(opts: LocalRuntimeServerOptions = {}): 
     },
   });
 
-  logger.info('Local runtime listening', { host: cfg.host, port: server.port, phase: 'P14' });
+  logger.info('Local runtime listening', { host: cfg.host, port: server.port, phase: 'P15' });
 
   return {
     server,

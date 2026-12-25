@@ -208,6 +208,25 @@ describe('UviDatabase (SQLite 3 WAL persistence)', () => {
     }
   });
 
+  test('persists analytics snapshots with sampleSize and coverageRatio (P15)', () => {
+    const db = new UviDatabase(':memory:');
+    try {
+      const snap = db.saveAnalyticsSnapshot({
+        sourceId: 'replay-synthetic',
+        bucketStartUtc: '2026-12-25T10:00:00.000Z',
+        bucketEndUtc: '2026-12-25T11:00:00.000Z',
+        sampleSize: 4,
+        coverageRatio: 0.8,
+        metrics: { confirmedCount: 4, token: 'secret' },
+      });
+      expect(snap.sample_size).toBe(4);
+      expect(snap.metrics_json).toContain('[REDACTED]');
+      expect(db.listAnalyticsSnapshots({ sourceId: 'replay-synthetic' }).length).toBe(1);
+    } finally {
+      db.close();
+    }
+  });
+
   test('wipeAllLocalData clears operational tables, runs VACUUM, and keeps one redacted audit record', () => {
     const db = new UviDatabase(':memory:');
     try {

@@ -513,6 +513,51 @@ export interface ExperienceRuntimeState {
   startedAtUtc: string | null;
 }
 
+export interface AnalyticsCategoryCount {
+  category: string;
+  confirmedCount: number;
+  avgDurationMs: number | null;
+}
+
+export interface AnalyticsZoneStat {
+  zoneId: string;
+  zoneName: string;
+  confirmedCount: number;
+}
+
+export interface AnalyticsTimeBucket {
+  bucketStartUtc: string;
+  bucketEndUtc: string;
+  total: number;
+  byCategory: Record<string, number>;
+}
+
+export interface HeatmapGrid {
+  cols: number;
+  rows: number;
+  sampleSize: number;
+  maxCellCount: number;
+  cells: number[][];
+  normalized: number[][];
+  coverageNote: string;
+}
+
+export interface AnalyticsSummaryReport {
+  generatedAtUtc: string;
+  sourceId: string | null;
+  windowStartUtc: string | null;
+  windowEndUtc: string | null;
+  sampleSize: number;
+  totalEventsInScope: number;
+  confirmedCount: number;
+  coverageRatio: number;
+  rawVideoIncluded: false;
+  byCategory: AnalyticsCategoryCount[];
+  byZone: AnalyticsZoneStat[];
+  timeline: AnalyticsTimeBucket[];
+  note: string;
+}
+
 export interface WsEnvelope<T = unknown> {
   contractVersion: string;
   type: string;
@@ -706,6 +751,39 @@ export function validateAutomationRuleCreate(input: unknown): ValidationResult {
     errors.push('enabled must be a boolean when provided');
   }
   scanForbiddenWsValues(r, errors, 'automationRule');
+  return { ok: errors.length === 0, errors };
+}
+
+export function validateHeatmapRequest(input: unknown): ValidationResult {
+  const errors: string[] = [];
+  if (!input || typeof input !== 'object' || Array.isArray(input)) {
+    return { ok: false, errors: ['HeatmapRequest must be a plain object'] };
+  }
+  const r = input as Record<string, unknown>;
+  if (r.cols !== undefined && (typeof r.cols !== 'number' || !Number.isInteger(r.cols) || r.cols < 4 || r.cols > 32)) {
+    errors.push('cols must be an integer between 4 and 32');
+  }
+  if (r.rows !== undefined && (typeof r.rows !== 'number' || !Number.isInteger(r.rows) || r.rows < 4 || r.rows > 32)) {
+    errors.push('rows must be an integer between 4 and 32');
+  }
+  if (!Array.isArray(r.points) || r.points.length > 10_000) {
+    errors.push('points must be an array of at most 10000 normalized points');
+  } else {
+    r.points.forEach((pt, idx) => {
+      if (!pt || typeof pt !== 'object' || Array.isArray(pt)) {
+        errors.push(`points[${idx}] must be an object`);
+        return;
+      }
+      const p = pt as Record<string, unknown>;
+      if (typeof p.x !== 'number' || !Number.isFinite(p.x) || p.x < 0 || p.x > 1) {
+        errors.push(`points[${idx}].x must be finite in [0, 1]`);
+      }
+      if (typeof p.y !== 'number' || !Number.isFinite(p.y) || p.y < 0 || p.y > 1) {
+        errors.push(`points[${idx}].y must be finite in [0, 1]`);
+      }
+    });
+  }
+  scanForbiddenWsValues(r, errors, 'heatmapRequest');
   return { ok: errors.length === 0, errors };
 }
 

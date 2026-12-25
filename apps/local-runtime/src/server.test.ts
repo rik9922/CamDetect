@@ -14,7 +14,7 @@ describe('@uvi/local-runtime (P03 control plane & security)', () => {
       expect(res.headers.get('access-control-allow-origin')).toBe('http://127.0.0.1:4174');
       const data = (await res.json()) as Record<string, unknown>;
       expect(data.contractVersion).toBe(CONTRACT_VERSION);
-      expect(data.phase).toBe('P14');
+      expect(data.phase).toBe('P15');
       expect(data.bindAddress).toBe('127.0.0.1');
       expect(data.rawVideoStored).toBe(false);
 
@@ -317,7 +317,7 @@ describe('@uvi/local-runtime (P03 control plane & security)', () => {
       const detRes = await fetch(`http://127.0.0.1:${h.port}/api/v1/detections/status`);
       expect(detRes.status).toBe(200);
       const det = (await detRes.json()) as any;
-      expect(det.phase).toBe('P14');
+      expect(det.phase).toBe('P15');
       expect(det.status).toBe('MODEL_UNAVAILABLE');
       expect(det.modelLoaded).toBe(false);
       expect(det.approvedModelsCount).toBe(0);
@@ -1230,6 +1230,98 @@ describe('@uvi/local-runtime (P03 control plane & security)', () => {
         headers,
       });
       expect(del.status).toBe(200);
+
+      // P14 hardening: preview rejects raw media (FRM-004)
+      const badPrev = await fetch(`http://127.0.0.1:${h.port}/api/v1/automations/preview`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ rule: { name: 'x', triggerEventType: 'a', conditions: [], actionType: 'LOG_ENTRY', cooldownMs: 500 }, event: { eventType: 'a' }, imageBase64: 'AAAA' }),
+      });
+      expect(badPrev.status).toBe(400);
+    } finally {
+      await h.stop();
+    }
+  });
+
+  test('P15: analytics summary honesty, snapshots, spatial heatmap, FRM-004 guard & JSON/CSV exports', async () => {
+    const h = createLocalRuntimeServer({ portOverride: 0 });
+    const headers = { 'x-uvi-token': h.pairingToken, 'content-type': 'application/json' };
+    try {
+      // Honest empty summary
+      const empty = (await fetch(`http://127.0.0.1:${h.port}/api/v1/analytics/summary`).then((r) => r.json())) as any;
+      expect(empty.report.sampleSize).toBe(0);
+      expect(empty.report.coverageRatio).toBe(0);
+      expect(empty.report.rawVideoIncluded).toBe(false);
+
+      // Ingest 3-frame confirmed event + 1-frame transient event
+      const sessId = ((await fetch(`http://127.0.0.1:${h.port}/api/v1/sessions`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ sourceId: 'replay-synthetic' }),
+      }).then((r) => r.json())) as any).session.id as string;
+
+      const send = (eventType: string, f: number, ms: number) =>
+        fetch(`http://127.0.0.1:${h.port}/api/v1/events/ingest`, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({
+            sessionId: sessId,
+            sourceId: 'replay-synthetic',
+            eventType,
+            category: 'gesture',
+            summary: `${eventType} observed`,
+            frameId: f,
+            moduleId: 'hands-gestures',
+            modelVersion: 'builtin-1.0.0',
+            monotonicMs: ms,
+          }),
+        });
+      await send('gesture.open_palm', 1, 0);
+      await send('gesture.open_palm', 2, 100);
+      await send('gesture.open_palm', 3, 200);
+      await send('gesture.noise', 10, 1000); // transient DETECTED only
+
+      const sum = (await fetch(`http://127.0.0.1:${h.port}/api/v1/analytics/summary?sourceId=replay-synthetic`).then(
+        (r) => r.json()
+      )) as any;
+      expect(sum.report.totalEventsInScope).toBe(2);
+      expect(sum.report.confirmedCount).toBe(1);
+      expect(sum.report.coverageRatio).toBe(0.5);
+
+      // Save & list snapshot
+      const snapRes = await fetch(`http://127.0.0.1:${h.port}/api/v1/analytics/snapshots`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ sourceId: 'replay-synthetic' }),
+      });
+      expect(snapRes.status).toBe(201);
+      const snaps = (await fetch(`http://127.0.0.1:${h.port}/api/v1/analytics/snapshots?sourceId=replay-synthetic`).then(
+        (r) => r.json()
+      )) as any;
+      expect(snaps.snapshots.length).toBe(1);
+
+      // Heatmap valid & FRM-004 rejected
+      const hm = (await fetch(`http://127.0.0.1:${h.port}/api/v1/analytics/heatmap`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ cols: 6, rows: 4, points: [{ x: 0.2, y: 0.2 }, { x: 0.21, y: 0.22 }] }),
+      }).then((r) => r.json())) as any;
+      expect(hm.heatmap.sampleSize).toBe(2);
+      expect(hm.heatmap.maxCellCount).toBe(2);
+
+      const badHm = await fetch(`http://127.0.0.1:${h.port}/api/v1/analytics/heatmap`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ points: [], imageBase64: 'AAAA' }),
+      });
+      expect(badHm.status).toBe(400);
+
+      // Export requires auth, supports JSON & CSV
+      expect((await fetch(`http://127.0.0.1:${h.port}/api/v1/analytics/export`)).status).toBe(401);
+      const expCsv = await fetch(`http://127.0.0.1:${h.port}/api/v1/analytics/export?format=csv`, { headers });
+      expect(expCsv.status).toBe(200);
+      expect(expCsv.headers.get('content-type')).toContain('text/csv');
+      expect(await expCsv.text()).toContain('section,key,confirmed_count');
     } finally {
       await h.stop();
     }

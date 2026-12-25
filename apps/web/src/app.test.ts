@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { createWebShellServer } from './server';
 
-describe('@uvi/web (P14 Camera Studio with Experiences & Safe Automations)', () => {
+describe('@uvi/web (P15 Camera Studio with Analytics & Reports)', () => {
   test('serves allowlisted HTML, CSS, JS, and synthetic MP4 replay fixture with traversal protection', async () => {
     const srv = createWebShellServer(0);
     try {
@@ -59,6 +59,12 @@ describe('@uvi/web (P14 Camera Studio with Experiences & Safe Automations)', () 
       expect(html).toContain('id="automationsList"');
       expect(html).toContain('id="executionsList"');
       expect(html).toContain('Safe local actions only');
+      expect(html).toContain('id="analyticsPanel"');
+      expect(html).toContain('id="analyticsSamplePill"');
+      expect(html).toContain('id="analyticsConfirmed"');
+      expect(html).toContain('id="analyticsCoverage"');
+      expect(html).toContain('id="analyticsBreakdownList"');
+      expect(html).toContain('No validated analytics data yet');
 
       // Never fake LIVE on initial load or include prohibited copy
       expect(html).not.toMatch(/>\s*LIVE\s*</);
@@ -91,6 +97,7 @@ describe('@uvi/web (P14 Camera Studio with Experiences & Safe Automations)', () 
       expect(js).toContain('AI_ASK_URL');
       expect(js).toContain('askAiCompanion');
       expect(js).toContain('refreshExperiencesAndAutomations');
+      expect(js).toContain('refreshAnalytics');
       expect(js).toContain('Observed facts');
       expect(js).toContain('Uncertainty');
       expect(js).toContain('2D only');

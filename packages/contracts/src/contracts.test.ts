@@ -5,6 +5,7 @@ import {
   validateAutomationRule,
   validateAutomationRuleCreate,
   validateFrameMetadata,
+  validateHeatmapRequest,
   validateGroundedCommentary,
   validateHandLandmarks,
   validateModelManifest,
@@ -271,5 +272,13 @@ describe('@uvi/contracts v1.0.0', () => {
     expect(validateAutomationRuleCreate({ ...ok, cooldownMs: 100 }).ok).toBe(false);
     expect(validateAutomationRuleCreate({ ...ok, conditions: [{ field: 'category', op: 'regex', value: '.*' }] }).ok).toBe(false);
     expect(validateAutomationRuleCreate({ ...ok, imageBase64: 'AAAA' }).ok).toBe(false);
+  });
+
+  test('validates HeatmapRequest bounds and rejects raw media (ANA-001/FRM-004)', () => {
+    expect(validateHeatmapRequest({ cols: 8, rows: 6, points: [{ x: 0.2, y: 0.5 }] }).ok).toBe(true);
+    expect(validateHeatmapRequest({ cols: 2, points: [] }).ok).toBe(false);
+    expect(validateHeatmapRequest({ rows: 64, points: [] }).ok).toBe(false);
+    expect(validateHeatmapRequest({ points: [{ x: 1.5, y: 0.2 }] }).ok).toBe(false);
+    expect(validateHeatmapRequest({ points: [], imageBase64: 'AAAA' }).ok).toBe(false);
   });
 });

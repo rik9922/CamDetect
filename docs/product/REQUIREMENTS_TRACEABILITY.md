@@ -1,6 +1,6 @@
 # Requirements Traceability Matrix — UVI
 
-- **Updated**: 2026-12-25 (P14)
+- **Updated**: 2026-12-25 (P15)
 - **Status values**: `SPECIFIED`, `DESIGNED_IN_FIGMA_PLUGIN`, `POC_TESTED`, `IMPLEMENTED`, `VERIFIED`, `BLOCKED`
 
 | Req ID | Priority | Phase | Design Reference (`figma-plugin`) | Code / POC | Verification / Evidence | Status |
@@ -21,7 +21,7 @@
 | `AI-001`..`AI-003` | P1 | P13 | P01 `AI Companion Workspace` & `Evidence References` | `packages/ai-companion/`, `apps/local-runtime/src/server.ts`, `apps/web/src/{index.html,styles.css,studio.js}` | `ai-companion.test.ts` + `server.test.ts` + `app.test.ts` (loopback-only, abstention, anti-hallucination guard; live Ollama stopped) | `VERIFIED` |
 | `FUN-001` | P2 | P14 | P02 `Experiences` (4 screens) | `packages/automations-experiences/`, `apps/local-runtime/src/server.ts`, `apps/web/src/` | `automations-experiences.test.ts` + `server.test.ts` + `app.test.ts` (opt-in only, confirmed events, cooldown, instant stop) | `VERIFIED` |
 | `AUT-001`..`AUT-002` | P2 | P14 | P02 `Automations` (7 screens) | `packages/automations-experiences/`, `apps/local-runtime/src/{db,server}.ts`, `apps/web/src/` | `automations-experiences.test.ts` + `db.test.ts` + `server.test.ts` (safe local actions only, preview, circuit breaker, audit) | `VERIFIED` |
-| `ANA-001`..`ANA-002` | P1 | P15 | P02 `Analytics & Reports` (7 screens) | Not started | Scheduled P15 | `DESIGNED_IN_FIGMA_PLUGIN` |
+| `ANA-001`..`ANA-002` | P1 | P15 | P02 `Analytics & Reports` (7 screens) | `packages/analytics/`, `apps/local-runtime/src/{db,server}.ts`, `apps/web/src/` | `analytics.test.ts` + `db.test.ts` + `server.test.ts` + `app.test.ts` (validated counts, coverageRatio, snapshots, heatmaps, JSON/CSV exports) | `VERIFIED` |
 | `SEC-001`..`SEC-004` | P0 | P03/P17 | P02 `Privacy Centre`, `Data Retention`, `Deletion Confirm`, `Security` | `apps/local-runtime/src/{security.ts,db.ts,model-registry.ts,server.ts}` | `server.test.ts`, `db.test.ts`, `model-registry.test.ts` (`403`/`401`/`413`/`429`, SHA-256, wipe) | `VERIFIED` |
 | `OPS-001`..`OPS-002` | P0 | P03/P05 | P02 `Models` (5 screens), `Runtime` (3 screens), `Troubleshooting` | `apps/local-runtime/src/{worker-supervisor.ts,server.ts}`, `engines/vision/uvi_vision/worker.py`, `packages/frame-pipeline/` | `worker-supervisor.test.ts` + `/api/v1/profiles` + `/api/v1/pipeline/telemetry` + `test_worker.py` | `VERIFIED` |
 | `UX-001`..`UX-002` | P0 | P01/P04 | `figma-plugin/` (73 screens, 17 sections, 6,204 bound vars, 282 instances) | `figma-plugin/tests/plugin.test.ts`, `apps/web/src/{styles.css,index.html}` | `bun test` (`13` Figma + `app.test.ts` green) | `VERIFIED` |

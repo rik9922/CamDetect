@@ -168,6 +168,16 @@ export interface AutomationExecutionRow {
   executed_at_utc: string;
 }
 
+export interface AnalyticsSnapshotRow {
+  id: string;
+  source_id: string | null;
+  bucket_start_utc: string;
+  bucket_end_utc: string;
+  sample_size: number;
+  coverage_ratio: number;
+  metrics_json: string;
+}
+
 export class UviDatabase {
   public readonly db: Database;
 
@@ -837,6 +847,45 @@ export class UviDatabase {
     return this.db
       .query('SELECT * FROM automation_executions ORDER BY executed_at_utc DESC, id DESC LIMIT ?')
       .all(limit) as AutomationExecutionRow[];
+  }
+
+  saveAnalyticsSnapshot(input: {
+    sourceId?: string | null;
+    bucketStartUtc: string;
+    bucketEndUtc: string;
+    sampleSize: number;
+    coverageRatio: number;
+    metrics: Record<string, unknown>;
+  }): AnalyticsSnapshotRow {
+    const id = `asn_${crypto.randomUUID()}`;
+    this.db
+      .query(
+        `INSERT INTO analytics_snapshots
+         (id, source_id, bucket_start_utc, bucket_end_utc, sample_size, coverage_ratio, metrics_json)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(
+        id,
+        input.sourceId ?? null,
+        input.bucketStartUtc,
+        input.bucketEndUtc,
+        input.sampleSize,
+        input.coverageRatio,
+        JSON.stringify(redactValue(input.metrics))
+      );
+    return this.db.query('SELECT * FROM analytics_snapshots WHERE id = ?').get(id) as AnalyticsSnapshotRow;
+  }
+
+  listAnalyticsSnapshots(filter: { sourceId?: string; limit?: number } = {}): AnalyticsSnapshotRow[] {
+    const limit = Math.max(1, Math.min(filter.limit ?? 50, 500));
+    if (filter.sourceId) {
+      return this.db
+        .query('SELECT * FROM analytics_snapshots WHERE source_id = ? ORDER BY bucket_end_utc DESC, id DESC LIMIT ?')
+        .all(filter.sourceId, limit) as AnalyticsSnapshotRow[];
+    }
+    return this.db
+      .query('SELECT * FROM analytics_snapshots ORDER BY bucket_end_utc DESC, id DESC LIMIT ?')
+      .all(limit) as AnalyticsSnapshotRow[];
   }
 
   listModules(): IntelligenceModuleRow[] {

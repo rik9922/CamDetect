@@ -119,3 +119,10 @@ All notable changes to Universal Visual Intelligence (UVI) are documented here.
 - Created `@uvi/automations-experiences` (`SafeAutomationEngine` with safe local actions allowlist, dry-run preview, cooldown, burst/recursion circuit breakers; `ExperienceManager` with opt-in catalog and instant `stop`/`stopAll`).
 - Added `automation_rules` & append-only `automation_executions` SQLite methods, `/api/v1/experiences/*`, `/api/v1/automations/*`, `stop-all` integration, `phase: 'P14'`, and live Studio **Experiences** & **Automations** panels.
 - Verified end-to-end via `/opt/homebrew/bin/bun install --frozen-lockfile --dry-run && /opt/homebrew/bin/bun run verify` (`125/125` tests green) plus stock Python `3.12` stdlib check (`22 ok, 1 skipped`).
+
+### Added — P15 (P14 Preview Hardening, Analytics Engine, Heatmaps & Reports)
+- Hardened `POST /api/v1/automations/preview` with top-level `FRM-004` raw-media validation and `wouldExecute && rCheck.ok`.
+- Extended `@uvi/contracts` with analytics DTOs and `validateHeatmapRequest()`.
+- Created `@uvi/analytics` (`isValidatedEvent()`, `computeAnalyticsSummary()`, `computeSpatialHeatmap()`, formula-safe `formatAnalyticsReportCsv()`).
+- Added `analytics_snapshots` SQLite CRUD, `/api/v1/analytics/{summary,snapshots,heatmap,export}`, `phase: 'P15'`, and live Studio **Analytics & Reports** panel (`#analyticsPanel`).
+- Verified end-to-end via `/opt/homebrew/bin/bun install --frozen-lockfile --dry-run && /opt/homebrew/bin/bun run verify` (`131/131` tests green) plus stock Python `3.12` stdlib check (`22 ok, 1 skipped`).

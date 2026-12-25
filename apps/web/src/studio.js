@@ -11,6 +11,7 @@
   const EXPERIENCES_URL = 'http://127.0.0.1:4310/api/v1/experiences';
   const AUTOMATIONS_URL = 'http://127.0.0.1:4310/api/v1/automations';
   const AUTOMATION_EXECUTIONS_URL = 'http://127.0.0.1:4310/api/v1/automations/executions';
+  const ANALYTICS_SUMMARY_URL = 'http://127.0.0.1:4310/api/v1/analytics/summary';
   const SVG_NS = 'http://www.w3.org/2000/svg';
   const PROHIBITED_LABELS = new Set([
     'identity', 'face_id', 'person_name', 'emotion', 'mood', 'smiling', 'happy',
@@ -102,6 +103,12 @@
     automationsCountPill: document.getElementById('automationsCountPill'),
     automationsList: document.getElementById('automationsList'),
     executionsList: document.getElementById('executionsList'),
+    analyticsSamplePill: document.getElementById('analyticsSamplePill'),
+    analyticsConfirmed: document.getElementById('analyticsConfirmed'),
+    analyticsCoverage: document.getElementById('analyticsCoverage'),
+    analyticsCategories: document.getElementById('analyticsCategories'),
+    analyticsZones: document.getElementById('analyticsZones'),
+    analyticsBreakdownList: document.getElementById('analyticsBreakdownList'),
   };
 
   const ctx = els.canvas.getContext('2d', { willReadFrequently: false });
@@ -1218,6 +1225,59 @@
     }
   }
 
+  async function refreshAnalytics() {
+    if (!els.analyticsSamplePill || !els.analyticsBreakdownList) return;
+    try {
+      const res = await fetch(ANALYTICS_SUMMARY_URL, { cache: 'no-store' });
+      if (!res.ok) return;
+      const data = await res.json();
+      const report = data && data.report ? data.report : null;
+      if (!report) return;
+      els.analyticsSamplePill.textContent = `Sample: ${report.sampleSize}`;
+      els.analyticsSamplePill.className = report.sampleSize > 0 ? 'pill pill-privacy' : 'pill pill-idle';
+      if (els.analyticsConfirmed) els.analyticsConfirmed.textContent = String(report.confirmedCount);
+      if (els.analyticsCoverage) {
+        els.analyticsCoverage.textContent =
+          report.totalEventsInScope > 0 ? `${Math.round(report.coverageRatio * 100)}%` : '—';
+      }
+      const cats = Array.isArray(report.byCategory) ? report.byCategory : [];
+      const zones = Array.isArray(report.byZone) ? report.byZone : [];
+      if (els.analyticsCategories) els.analyticsCategories.textContent = String(cats.length);
+      if (els.analyticsZones) els.analyticsZones.textContent = String(zones.length);
+
+      els.analyticsBreakdownList.textContent = '';
+      if (cats.length === 0 && zones.length === 0) {
+        const li = document.createElement('li');
+        li.className = 'events-empty';
+        li.textContent = 'No validated analytics data yet.';
+        els.analyticsBreakdownList.appendChild(li);
+        return;
+      }
+      for (const c of cats) {
+        const li = document.createElement('li');
+        li.className = 'event-evidence-item';
+        const row = document.createElement('div');
+        row.className = 'event-row-meta';
+        row.textContent = `category: ${c.category} · ${c.confirmedCount} confirmed${
+          c.avgDurationMs !== null ? ` · avg ${c.avgDurationMs}ms` : ''
+        }`;
+        li.appendChild(row);
+        els.analyticsBreakdownList.appendChild(li);
+      }
+      for (const z of zones) {
+        const li = document.createElement('li');
+        li.className = 'event-evidence-item';
+        const row = document.createElement('div');
+        row.className = 'event-row-meta';
+        row.textContent = `zone: ${z.zoneName} · ${z.confirmedCount} confirmed`;
+        li.appendChild(row);
+        els.analyticsBreakdownList.appendChild(li);
+      }
+    } catch {
+      // preserve honest empty state when offline
+    }
+  }
+
   async function pollRuntimeHealth() {
     try {
       const res = await fetch(RUNTIME_HEALTH_URL, { cache: 'no-store' });
@@ -1271,6 +1331,7 @@
 
     await refreshEvents();
     await refreshExperiencesAndAutomations();
+    await refreshAnalytics();
 
     if (els.aiStatusPill) {
       try {
