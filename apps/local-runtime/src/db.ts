@@ -2,7 +2,7 @@ import { Database } from 'bun:sqlite';
 import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { redactValue } from '@uvi/utilities';
-import { CONTRACT_VERSION } from '@uvi/contracts';
+import { CONTRACT_VERSION, type CameraSessionState } from '@uvi/contracts';
 
 const DEFAULT_MIGRATION_PATH = resolve(
   import.meta.dir,
@@ -117,6 +117,82 @@ export class UviDatabase {
     return this.db
       .query('SELECT id, name, adapter_type, is_enabled, created_at_utc, updated_at_utc FROM camera_sources ORDER BY id')
       .all() as CameraSourceRow[];
+  }
+
+  getCamera(id: string): CameraSourceRow | null {
+    return (
+      (this.db
+        .query('SELECT id, name, adapter_type, is_enabled, created_at_utc, updated_at_utc FROM camera_sources WHERE id = ?')
+        .get(id) as CameraSourceRow | null) ?? null
+    );
+  }
+
+  upsertCamera(input: {
+    id: string;
+    name: string;
+    adapterType: 'browser' | 'usb' | 'rtsp' | 'replay';
+    deviceKey?: string | null;
+    isEnabled?: boolean;
+  }): CameraSourceRow {
+    const now = new Date().toISOString();
+    const isEnabled = input.isEnabled === false ? 0 : 1;
+    this.db
+      .query(
+        `INSERT INTO camera_sources
+         (id, name, adapter_type, device_key, is_enabled, redacted_endpoint, created_at_utc, updated_at_utc)
+         VALUES (?, ?, ?, ?, ?, NULL, ?, ?)
+         ON CONFLICT(id) DO UPDATE SET
+           name = excluded.name,
+           adapter_type = excluded.adapter_type,
+           device_key = excluded.device_key,
+           is_enabled = excluded.is_enabled,
+           updated_at_utc = excluded.updated_at_utc`
+      )
+      .run(input.id, input.name, input.adapterType, input.deviceKey ?? null, isEnabled, now, now);
+    return this.getCamera(input.id)!;
+  }
+
+  getSession(id: string): CameraSessionRow | null {
+    return (this.db.query('SELECT * FROM camera_sessions WHERE id = ?').get(id) as CameraSessionRow | null) ?? null;
+  }
+
+  updateSessionState(
+    sessionId: string,
+    patch: {
+      state: CameraSessionState;
+      width?: number | null;
+      height?: number | null;
+      fps?: number | null;
+      endReason?: string | null;
+    }
+  ): CameraSessionRow | null {
+    const existing = this.getSession(sessionId);
+    if (!existing) return null;
+    const isTerminal =
+      patch.state === 'STOPPED' || patch.state === 'PERMISSION_DENIED' || patch.state === 'ERROR';
+    const endedAt = isTerminal ? (existing.ended_at_utc ?? new Date().toISOString()) : null;
+    const endReason = patch.endReason !== undefined ? patch.endReason : isTerminal ? existing.end_reason : null;
+    this.db
+      .query(
+        `UPDATE camera_sessions
+         SET state = ?,
+             negotiated_width = ?,
+             negotiated_height = ?,
+             negotiated_fps = ?,
+             ended_at_utc = ?,
+             end_reason = ?
+         WHERE id = ?`
+      )
+      .run(
+        patch.state,
+        patch.width !== undefined ? patch.width : existing.negotiated_width,
+        patch.height !== undefined ? patch.height : existing.negotiated_height,
+        patch.fps !== undefined ? patch.fps : existing.negotiated_fps,
+        endedAt,
+        endReason,
+        sessionId
+      );
+    return this.getSession(sessionId);
   }
 
   listSessions(): CameraSessionRow[] {

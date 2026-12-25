@@ -1,9 +1,28 @@
 import {
   CONTRACT_VERSION,
   validateWsEnvelope,
+  type CameraAdapterType,
+  type CameraSessionState,
   type RuntimeHealth,
   type WsEnvelope,
 } from '@uvi/contracts';
+
+const VALID_CAMERA_STATES = new Set<CameraSessionState>([
+  'IDLE',
+  'REQUESTING_PERMISSION',
+  'LIVE',
+  'STOPPED',
+  'PERMISSION_DENIED',
+  'DEVICE_LOST',
+  'OVERLOADED',
+  'ERROR',
+]);
+
+const VALID_ADAPTER_TYPES = new Set<CameraAdapterType>(['browser', 'usb', 'rtsp', 'replay']);
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
 import { createLogger, isOriginAllowed, loadRuntimeConfig, type RuntimeConfig } from '@uvi/utilities';
 import { UviDatabase } from './db';
 import { ModelRegistry } from './model-registry';
@@ -126,7 +145,7 @@ export function createLocalRuntimeServer(opts: LocalRuntimeServerOptions = {}): 
           status: 204,
           headers: {
             ...corsHeaders,
-            'access-control-allow-methods': 'GET,POST,PUT,OPTIONS',
+            'access-control-allow-methods': 'GET,POST,PUT,PATCH,OPTIONS',
             'access-control-allow-headers': 'content-type,x-correlation-id,x-uvi-token',
           },
         });
@@ -181,6 +200,47 @@ export function createLocalRuntimeServer(opts: LocalRuntimeServerOptions = {}): 
         return Response.json({ cameras: db.listCameras() }, { headers: corsHeaders });
       }
 
+      if (req.method === 'POST' && url.pathname === '/api/v1/cameras') {
+        const deny = requireAuth();
+        if (deny) return deny;
+        const body = await readJsonBodyBounded(req);
+        if (!body.ok) return Response.json({ error: body.error }, { status: body.status, headers: corsHeaders });
+        if (!isPlainObject(body.data)) {
+          return Response.json({ error: 'Camera payload must be a JSON object.' }, { status: 400, headers: corsHeaders });
+        }
+        const id = typeof body.data.id === 'string' ? body.data.id.trim() : '';
+        const name = typeof body.data.name === 'string' ? body.data.name.trim() : '';
+        const adapterType = typeof body.data.adapterType === 'string' ? body.data.adapterType.trim() : '';
+        if (!id || !/^[a-zA-Z0-9._:-]{1,128}$/.test(id)) {
+          return Response.json({ error: 'Valid camera id is required (alphanumeric, . _ : -).' }, { status: 400, headers: corsHeaders });
+        }
+        if (!name || name.length > 160) {
+          return Response.json({ error: 'Camera name is required (max 160 chars).' }, { status: 400, headers: corsHeaders });
+        }
+        if (!VALID_ADAPTER_TYPES.has(adapterType as CameraAdapterType)) {
+          return Response.json({ error: 'Invalid adapterType.' }, { status: 400, headers: corsHeaders });
+        }
+        if (adapterType === 'rtsp') {
+          return Response.json(
+            { error: 'RTSP / network camera adapter is phase-gated (planned P16) and disabled in this build.' },
+            { status: 403, headers: corsHeaders }
+          );
+        }
+        const deviceKey =
+          typeof body.data.deviceKey === 'string' && body.data.deviceKey.trim()
+            ? body.data.deviceKey.trim().slice(0, 256)
+            : null;
+        const camera = db.upsertCamera({
+          id,
+          name,
+          adapterType: adapterType as CameraAdapterType,
+          deviceKey,
+          isEnabled: typeof body.data.isEnabled === 'boolean' ? body.data.isEnabled : true,
+        });
+        db.recordAudit(correlationId, 'camera.upserted', { cameraId: camera.id, adapterType: camera.adapter_type });
+        return Response.json({ camera }, { status: 201, headers: corsHeaders });
+      }
+
       if (req.method === 'GET' && url.pathname === '/api/v1/sessions') {
         return Response.json({ sessions: db.listSessions() }, { headers: corsHeaders });
       }
@@ -190,12 +250,68 @@ export function createLocalRuntimeServer(opts: LocalRuntimeServerOptions = {}): 
         if (deny) return deny;
         const body = await readJsonBodyBounded(req);
         if (!body.ok) return Response.json({ error: body.error }, { status: body.status, headers: corsHeaders });
-        const b = body.data as Record<string, unknown>;
-        const sourceId = typeof b.sourceId === 'string' && b.sourceId ? b.sourceId : 'replay-synthetic';
-        const session = db.createSession({ sourceId });
+        if (!isPlainObject(body.data)) {
+          return Response.json({ error: 'Session payload must be a JSON object.' }, { status: 400, headers: corsHeaders });
+        }
+        const sourceId =
+          typeof body.data.sourceId === 'string' && body.data.sourceId.trim()
+            ? body.data.sourceId.trim()
+            : 'replay-synthetic';
+        if (!db.getCamera(sourceId)) {
+          return Response.json(
+            { error: `Unknown camera sourceId "${sourceId}". Register the camera source first.` },
+            { status: 404, headers: corsHeaders }
+          );
+        }
+        const session = db.createSession({
+          sourceId,
+          width: typeof body.data.width === 'number' && Number.isFinite(body.data.width) ? body.data.width : undefined,
+          height: typeof body.data.height === 'number' && Number.isFinite(body.data.height) ? body.data.height : undefined,
+          fps: typeof body.data.fps === 'number' && Number.isFinite(body.data.fps) ? body.data.fps : undefined,
+        });
         db.recordAudit(correlationId, 'session.created', { sessionId: session.id, sourceId });
-        broadcast('camera.state', correlationId, { sessionId: session.id, state: session.state });
+        broadcast('camera.state', correlationId, { sessionId: session.id, sourceId: session.source_id, state: session.state });
         return Response.json({ session }, { status: 201, headers: corsHeaders });
+      }
+
+      const sessionStateMatch = url.pathname.match(/^\/api\/v1\/sessions\/([^/]+)\/state$/);
+      if (req.method === 'PATCH' && sessionStateMatch) {
+        const deny = requireAuth();
+        if (deny) return deny;
+        const sessionId = decodeURIComponent(sessionStateMatch[1]!);
+        const body = await readJsonBodyBounded(req);
+        if (!body.ok) return Response.json({ error: body.error }, { status: body.status, headers: corsHeaders });
+        if (!isPlainObject(body.data)) {
+          return Response.json({ error: 'Session state payload must be a JSON object.' }, { status: 400, headers: corsHeaders });
+        }
+        const nextState = typeof body.data.state === 'string' ? body.data.state.trim() : '';
+        if (!VALID_CAMERA_STATES.has(nextState as CameraSessionState)) {
+          return Response.json({ error: `Invalid camera session state "${nextState}".` }, { status: 400, headers: corsHeaders });
+        }
+        const updated = db.updateSessionState(sessionId, {
+          state: nextState as CameraSessionState,
+          width: typeof body.data.width === 'number' && Number.isFinite(body.data.width) ? body.data.width : undefined,
+          height: typeof body.data.height === 'number' && Number.isFinite(body.data.height) ? body.data.height : undefined,
+          fps: typeof body.data.fps === 'number' && Number.isFinite(body.data.fps) ? body.data.fps : undefined,
+          endReason: typeof body.data.endReason === 'string' ? body.data.endReason.slice(0, 128) : undefined,
+        });
+        if (!updated) {
+          return Response.json({ error: `Session "${sessionId}" not found.` }, { status: 404, headers: corsHeaders });
+        }
+        db.recordAudit(correlationId, 'session.state_updated', {
+          sessionId: updated.id,
+          state: updated.state,
+          endReason: updated.end_reason,
+        });
+        broadcast('camera.state', correlationId, {
+          sessionId: updated.id,
+          sourceId: updated.source_id,
+          state: updated.state,
+          width: updated.negotiated_width,
+          height: updated.negotiated_height,
+          fps: updated.negotiated_fps,
+        });
+        return Response.json({ session: updated }, { headers: corsHeaders });
       }
 
       if (req.method === 'POST' && url.pathname === '/api/v1/stop-all') {
@@ -255,10 +371,16 @@ export function createLocalRuntimeServer(opts: LocalRuntimeServerOptions = {}): 
         if (deny) return deny;
         const body = await readJsonBodyBounded(req);
         if (!body.ok) return Response.json({ error: body.error }, { status: body.status, headers: corsHeaders });
-        for (const [k, v] of Object.entries(body.data as Record<string, unknown>)) {
+        if (!isPlainObject(body.data)) {
+          return Response.json(
+            { error: 'Settings payload must be a plain JSON object.' },
+            { status: 400, headers: corsHeaders }
+          );
+        }
+        for (const [k, v] of Object.entries(body.data)) {
           db.setSetting(k, v);
         }
-        db.recordAudit(correlationId, 'settings.updated', { keys: Object.keys(body.data as Record<string, unknown>) });
+        db.recordAudit(correlationId, 'settings.updated', { keys: Object.keys(body.data) });
         return Response.json({ settings: db.getSettings() }, { headers: corsHeaders });
       }
 

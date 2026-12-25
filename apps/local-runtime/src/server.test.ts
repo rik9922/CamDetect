@@ -84,6 +84,117 @@ describe('@uvi/local-runtime (P03 control plane & security)', () => {
     }
   });
 
+  test('P03 hardening: validates camera sourceId, settings object shape, camera registration, and session state PATCH', async () => {
+    const h = createLocalRuntimeServer({ portOverride: 0 });
+    const headers = { 'x-uvi-token': h.pairingToken, 'content-type': 'application/json' };
+    try {
+      // Unknown sourceId -> 404
+      const missingSource = await fetch(`http://127.0.0.1:${h.port}/api/v1/sessions`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ sourceId: 'does-not-exist' }),
+      });
+      expect(missingSource.status).toBe(404);
+
+      // Non-object settings payloads -> 400
+      for (const bad of [[1, 2], 'not-an-object', null, 42]) {
+        const badRes = await fetch(`http://127.0.0.1:${h.port}/api/v1/settings`, {
+          method: 'PUT',
+          headers,
+          body: JSON.stringify(bad),
+        });
+        expect(badRes.status).toBe(400);
+      }
+
+      // Register camera requires auth
+      const camUnauth = await fetch(`http://127.0.0.1:${h.port}/api/v1/cameras`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ id: 'cam-usb-1', name: 'USB Webcam', adapterType: 'usb' }),
+      });
+      expect(camUnauth.status).toBe(401);
+
+      // RTSP adapter is gated (P16) -> 403
+      const rtspDenied = await fetch(`http://127.0.0.1:${h.port}/api/v1/cameras`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ id: 'cam-rtsp-1', name: 'Office RTSP', adapterType: 'rtsp' }),
+      });
+      expect(rtspDenied.status).toBe(403);
+
+      // Valid browser camera registration -> 201
+      const camCreated = await fetch(`http://127.0.0.1:${h.port}/api/v1/cameras`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ id: 'cam-browser-1', name: 'FaceTime HD', adapterType: 'browser', deviceKey: 'dev-1' }),
+      });
+      expect(camCreated.status).toBe(201);
+
+      // Create session + WS observe camera.state broadcast on PATCH
+      const ws = new WebSocket(`ws://127.0.0.1:${h.port}/api/v1/ws?token=${h.pairingToken}`);
+      const wsEvents: any[] = [];
+      await new Promise<void>((resolve, reject) => {
+        ws.onopen = () => resolve();
+        ws.onerror = () => reject(new Error('WS failed'));
+      });
+      ws.onmessage = (evt) => wsEvents.push(JSON.parse(String(evt.data)));
+
+      const sessRes = await fetch(`http://127.0.0.1:${h.port}/api/v1/sessions`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ sourceId: 'cam-browser-1' }),
+      });
+      expect(sessRes.status).toBe(201);
+      const { session } = (await sessRes.json()) as { session: { id: string } };
+
+      const badState = await fetch(`http://127.0.0.1:${h.port}/api/v1/sessions/${session.id}/state`, {
+        method: 'PATCH',
+        headers,
+        body: JSON.stringify({ state: 'MAGIC_LIVE' }),
+      });
+      expect(badState.status).toBe(400);
+
+      const missingSess = await fetch(`http://127.0.0.1:${h.port}/api/v1/sessions/sess_missing/state`, {
+        method: 'PATCH',
+        headers,
+        body: JSON.stringify({ state: 'LIVE' }),
+      });
+      expect(missingSess.status).toBe(404);
+
+      const liveRes = await fetch(`http://127.0.0.1:${h.port}/api/v1/sessions/${session.id}/state`, {
+        method: 'PATCH',
+        headers,
+        body: JSON.stringify({ state: 'LIVE', width: 1280, height: 720, fps: 30 }),
+      });
+      expect(liveRes.status).toBe(200);
+      const liveData = (await liveRes.json()) as { session: any };
+      expect(liveData.session.state).toBe('LIVE');
+      expect(liveData.session.negotiated_width).toBe(1280);
+      expect(liveData.session.negotiated_height).toBe(720);
+      expect(liveData.session.negotiated_fps).toBe(30);
+
+      const stopRes = await fetch(`http://127.0.0.1:${h.port}/api/v1/sessions/${session.id}/state`, {
+        method: 'PATCH',
+        headers,
+        body: JSON.stringify({ state: 'STOPPED', endReason: 'USER_STOP' }),
+      });
+      expect(stopRes.status).toBe(200);
+      const stopData = (await stopRes.json()) as { session: any };
+      expect(stopData.session.state).toBe('STOPPED');
+      expect(stopData.session.ended_at_utc).toBeTruthy();
+      expect(stopData.session.end_reason).toBe('USER_STOP');
+
+      await new Promise((r) => setTimeout(r, 30));
+      ws.close();
+
+      const camStateMsgs = wsEvents.filter((m) => m.type === 'camera.state');
+      expect(camStateMsgs.some((m) => m.payload.state === 'LIVE' && m.payload.sessionId === session.id)).toBe(true);
+      expect(camStateMsgs.some((m) => m.payload.state === 'STOPPED' && m.payload.sessionId === session.id)).toBe(true);
+    } finally {
+      await h.stop();
+    }
+  });
+
   test('WebSocket enforces token auth, sends runtime.status, and rejects embedded frames (FRM-004)', async () => {
     const h = createLocalRuntimeServer({ portOverride: 0 });
     try {
