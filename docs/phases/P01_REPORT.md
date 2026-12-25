@@ -45,7 +45,13 @@
 
 ## 5. Commands Run & Test Results
 
-Recorded live in verification step immediately following P01 authoring — see `docs/implementation/IMPLEMENTATION_STATUS.md`.
+```text
+/opt/homebrew/bin/bun test packages/contracts/src/contracts.test.ts poc/poc-a-camera/camera_poc.test.ts — exit 0 (9 pass, 0 fail, 37 expect() calls, 6–8ms)
+cd figma-plugin && /opt/homebrew/bin/bun run build && /opt/homebrew/bin/bun test — exit 0 (dist/code.js 307.9 KB, dist/ui.html 12.7 KB; 13 pass, 0 fail, 35,284 expect() calls, 417ms)
+.venv/bin/python poc/poc-b-vision/benchmark_vision.py — exit 0 (status: PARTIAL_DECODE_WITH_MISSING_PACKAGES; 90 frames, 99.36 ms total, 1.069 ms p50, 1.12 ms p95; ORT CoreMLExecutionProvider)
+/opt/homebrew/bin/bun run poc/poc-c-local-ai/benchmark_vlm.ts — exit 0 (status: BLOCKED_OLLAMA_UNAVAILABLE; ECONNREFUSED 127.0.0.1:11434)
+Broken relative MD link scan — [] (0 broken links)
+```
 
 ## 6. Performance Measurements
 
