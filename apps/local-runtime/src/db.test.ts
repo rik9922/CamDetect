@@ -1,0 +1,61 @@
+import { describe, expect, test } from 'bun:test';
+import { UviDatabase } from './db';
+
+describe('UviDatabase (SQLite 3 WAL persistence)', () => {
+  test('applies 0001_initial migration idempotently and seeds safe defaults', () => {
+    const db = new UviDatabase(':memory:');
+    try {
+      expect(db.getTableCount()).toBe(20); // 19 domain tables + schema_migrations
+      const policy = db.getPrivacyPolicy();
+      expect(policy.raw_media_storage_enabled).toBe(0);
+      expect(policy.event_retention_days).toBe(30);
+      const cams = db.listCameras();
+      expect(cams.length).toBe(1);
+      expect(cams[0]?.adapter_type).toBe('replay');
+    } finally {
+      db.close();
+    }
+  });
+
+  test('manages session creation, Stop All, settings set/reset, and audit redaction', () => {
+    const db = new UviDatabase(':memory:');
+    try {
+      const s = db.createSession({ sourceId: 'replay-synthetic', width: 1280, height: 720, fps: 30 });
+      expect(s.state).toBe('IDLE');
+      expect(db.stopAllSessions()).toBe(1);
+      const after = db.listSessions();
+      expect(after[0]?.state).toBe('STOPPED');
+
+      db.setSetting('theme', 'light');
+      expect(db.getSettings()).toEqual({ theme: 'light' });
+      db.resetSettings();
+      expect(db.getSettings()).toEqual({});
+
+      db.recordAudit('c-1', 'test.event', { token: 'super-secret', ok: true });
+      const logs = db.listAuditLogs();
+      expect(logs[0]?.detail_redacted_json).toContain('[REDACTED]');
+      expect(logs[0]?.detail_redacted_json).not.toContain('super-secret');
+    } finally {
+      db.close();
+    }
+  });
+
+  test('wipeAllLocalData clears operational tables, runs VACUUM, and keeps one redacted audit record', () => {
+    const db = new UviDatabase(':memory:');
+    try {
+      db.createSession({ sourceId: 'replay-synthetic' });
+      db.setSetting('profile', 'balanced');
+      db.recordAudit('c-1', 'before.wipe', { note: 'old' });
+
+      const res = db.wipeAllLocalData('c-wipe');
+      expect(res.tablesCleared).toBeGreaterThanOrEqual(10);
+      expect(db.listSessions().length).toBe(0);
+      expect(db.getSettings()).toEqual({});
+      const logs = db.listAuditLogs();
+      expect(logs.length).toBe(1);
+      expect(logs[0]?.action).toBe('privacy.full_wipe');
+    } finally {
+      db.close();
+    }
+  });
+});

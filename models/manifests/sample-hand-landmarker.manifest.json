@@ -1,0 +1,16 @@
+{
+  "id": "mediapipe-hand-landmarker-candidate",
+  "name": "MediaPipe Hand Landmarker (Candidate)",
+  "version": "0.1.0-eval",
+  "task": "hand-landmarks-21pt",
+  "publisher": "Google AI Edge",
+  "sourceUrl": "https://developers.google.com/edge/mediapipe/solutions/vision/hand_landmarker",
+  "expectedSha256": "0000000000000000000000000000000000000000000000000000000000000000",
+  "sizeBytes": 7800000,
+  "runtime": "mediapipe-tasks-vision",
+  "codeLicense": "Apache-2.0 (verify exact commit)",
+  "weightLicense": "UNVERIFIED — verify exact .task model card before approval",
+  "approvalStatus": "UNDER_EVALUATION",
+  "lifecycleState": "AVAILABLE",
+  "note": "Placeholder candidate manifest only. SHA-256 is intentionally zeroed until official artifact is verified and approved."
+}

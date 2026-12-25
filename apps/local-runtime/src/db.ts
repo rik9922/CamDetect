@@ -1,0 +1,289 @@
+import { Database } from 'bun:sqlite';
+import { readFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { redactValue } from '@uvi/utilities';
+import { CONTRACT_VERSION } from '@uvi/contracts';
+
+const DEFAULT_MIGRATION_PATH = resolve(
+  import.meta.dir,
+  '../../../infrastructure/database/migrations/0001_initial.sql'
+);
+
+export interface CameraSourceRow {
+  id: string;
+  name: string;
+  adapter_type: 'browser' | 'usb' | 'rtsp' | 'replay';
+  is_enabled: number;
+  created_at_utc: string;
+  updated_at_utc: string;
+}
+
+export interface CameraSessionRow {
+  id: string;
+  source_id: string;
+  profile_id: string | null;
+  state: string;
+  negotiated_width: number | null;
+  negotiated_height: number | null;
+  negotiated_fps: number | null;
+  started_at_utc: string;
+  ended_at_utc: string | null;
+  end_reason: string | null;
+}
+
+export interface PrivacyPolicyRow {
+  id: string;
+  raw_media_storage_enabled: number;
+  event_retention_days: number;
+  snapshot_retention_days: number;
+  log_retention_days: number;
+  updated_at_utc: string;
+}
+
+export interface AuditLogRow {
+  id: string;
+  correlation_id: string;
+  action: string;
+  detail_redacted_json: string;
+  created_at_utc: string;
+}
+
+export class UviDatabase {
+  public readonly db: Database;
+
+  constructor(dbPath = ':memory:', migrationPath = DEFAULT_MIGRATION_PATH) {
+    this.db = new Database(dbPath, { create: true });
+    this.db.run('PRAGMA journal_mode = WAL;');
+    this.db.run('PRAGMA foreign_keys = ON;');
+    this.migrate(migrationPath);
+    this.seedDefaults();
+  }
+
+  private migrate(migrationPath: string): void {
+    this.db.run(
+      'CREATE TABLE IF NOT EXISTS schema_migrations (version TEXT PRIMARY KEY, applied_at_utc TEXT NOT NULL)'
+    );
+    const exists = this.db
+      .query('SELECT version FROM schema_migrations WHERE version = ?')
+      .get('0001_initial');
+    if (exists) return;
+
+    const sql = readFileSync(migrationPath, 'utf8');
+    this.db.transaction(() => {
+      this.db.run(sql);
+      this.db
+        .query('INSERT INTO schema_migrations (version, applied_at_utc) VALUES (?, ?)')
+        .run('0001_initial', new Date().toISOString());
+    })();
+  }
+
+  private seedDefaults(): void {
+    const now = new Date().toISOString();
+
+    this.db
+      .query(
+        `INSERT OR IGNORE INTO privacy_policies
+         (id, raw_media_storage_enabled, event_retention_days, snapshot_retention_days, log_retention_days, updated_at_utc)
+         VALUES ('default', 0, 30, 7, 14, ?)`
+      )
+      .run(now);
+
+    this.db
+      .query(
+        `INSERT OR IGNORE INTO processing_profiles
+         (id, name, target_analysis_fps, max_queue_depth, enabled_modules_json, is_default, updated_at_utc)
+         VALUES ('balanced', 'Balanced', 12, 4, '[]', 1, ?)`
+      )
+      .run(now);
+
+    this.db
+      .query(
+        `INSERT OR IGNORE INTO processing_profiles
+         (id, name, target_analysis_fps, max_queue_depth, enabled_modules_json, is_default, updated_at_utc)
+         VALUES ('low-resource', 'Low Resource', 6, 2, '[]', 0, ?)`
+      )
+      .run(now);
+
+    this.db
+      .query(
+        `INSERT OR IGNORE INTO camera_sources
+         (id, name, adapter_type, device_key, is_enabled, redacted_endpoint, created_at_utc, updated_at_utc)
+         VALUES ('replay-synthetic', 'Synthetic Test Clip (Replay — not LIVE)', 'replay', 'synthetic_test_clip.mp4', 1, NULL, ?, ?)`
+      )
+      .run(now, now);
+  }
+
+  listCameras(): CameraSourceRow[] {
+    return this.db
+      .query('SELECT id, name, adapter_type, is_enabled, created_at_utc, updated_at_utc FROM camera_sources ORDER BY id')
+      .all() as CameraSourceRow[];
+  }
+
+  listSessions(): CameraSessionRow[] {
+    return this.db
+      .query('SELECT * FROM camera_sessions ORDER BY started_at_utc DESC LIMIT 100')
+      .all() as CameraSessionRow[];
+  }
+
+  createSession(input: { sourceId: string; profileId?: string; width?: number; height?: number; fps?: number }): CameraSessionRow {
+    const id = `sess_${crypto.randomUUID()}`;
+    const now = new Date().toISOString();
+    const state = 'IDLE';
+    this.db
+      .query(
+        `INSERT INTO camera_sessions
+         (id, source_id, profile_id, state, negotiated_width, negotiated_height, negotiated_fps, started_at_utc)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(
+        id,
+        input.sourceId,
+        input.profileId ?? 'balanced',
+        state,
+        input.width ?? null,
+        input.height ?? null,
+        input.fps ?? null,
+        now
+      );
+    return this.db.query('SELECT * FROM camera_sessions WHERE id = ?').get(id) as CameraSessionRow;
+  }
+
+  stopAllSessions(reason = 'USER_STOP_ALL'): number {
+    const now = new Date().toISOString();
+    const res = this.db
+      .query(
+        `UPDATE camera_sessions
+         SET state = 'STOPPED', ended_at_utc = ?, end_reason = ?
+         WHERE state NOT IN ('STOPPED', 'ERROR', 'PERMISSION_DENIED')`
+      )
+      .run(now, reason);
+    return res.changes;
+  }
+
+  listEvents(limit = 50): Array<Record<string, unknown>> {
+    return this.db
+      .query('SELECT * FROM events ORDER BY started_at_utc DESC LIMIT ?')
+      .all(Math.max(1, Math.min(limit, 500))) as Array<Record<string, unknown>>;
+  }
+
+  listModules(): Array<Record<string, unknown>> {
+    return this.db
+      .query('SELECT * FROM intelligence_modules ORDER BY id')
+      .all() as Array<Record<string, unknown>>;
+  }
+
+  getPrivacyPolicy(): PrivacyPolicyRow {
+    return this.db.query("SELECT * FROM privacy_policies WHERE id = 'default'").get() as PrivacyPolicyRow;
+  }
+
+  updatePrivacyPolicy(patch: {
+    eventRetentionDays?: number;
+    snapshotRetentionDays?: number;
+    logRetentionDays?: number;
+    rawMediaStorageEnabled?: boolean;
+  }): PrivacyPolicyRow {
+    const cur = this.getPrivacyPolicy();
+    const now = new Date().toISOString();
+    this.db
+      .query(
+        `UPDATE privacy_policies
+         SET raw_media_storage_enabled = ?,
+             event_retention_days = ?,
+             snapshot_retention_days = ?,
+             log_retention_days = ?,
+             updated_at_utc = ?
+         WHERE id = 'default'`
+      )
+      .run(
+        patch.rawMediaStorageEnabled === undefined ? cur.raw_media_storage_enabled : patch.rawMediaStorageEnabled ? 1 : 0,
+        patch.eventRetentionDays ?? cur.event_retention_days,
+        patch.snapshotRetentionDays ?? cur.snapshot_retention_days,
+        patch.logRetentionDays ?? cur.log_retention_days,
+        now
+      );
+    return this.getPrivacyPolicy();
+  }
+
+  getSettings(): Record<string, unknown> {
+    const rows = this.db
+      .query('SELECT key, value_json FROM user_settings ORDER BY key')
+      .all() as Array<{ key: string; value_json: string }>;
+    const out: Record<string, unknown> = {};
+    for (const r of rows) {
+      out[r.key] = JSON.parse(r.value_json);
+    }
+    return out;
+  }
+
+  setSetting(key: string, value: unknown): void {
+    const now = new Date().toISOString();
+    this.db
+      .query(
+        `INSERT INTO user_settings (key, value_json, updated_at_utc)
+         VALUES (?, ?, ?)
+         ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json, updated_at_utc = excluded.updated_at_utc`
+      )
+      .run(key, JSON.stringify(redactValue(value)), now);
+  }
+
+  resetSettings(): void {
+    this.db.run('DELETE FROM user_settings');
+  }
+
+  recordAudit(correlationId: string, action: string, detail: Record<string, unknown> = {}): AuditLogRow {
+    const id = `aud_${crypto.randomUUID()}`;
+    const now = new Date().toISOString();
+    const redacted = JSON.stringify(redactValue({ ...detail, contractVersion: CONTRACT_VERSION }));
+    this.db
+      .query(
+        'INSERT INTO audit_logs (id, correlation_id, action, detail_redacted_json, created_at_utc) VALUES (?, ?, ?, ?, ?)'
+      )
+      .run(id, correlationId, action, redacted, now);
+    return this.db.query('SELECT * FROM audit_logs WHERE id = ?').get(id) as AuditLogRow;
+  }
+
+  listAuditLogs(limit = 50): AuditLogRow[] {
+    return this.db
+      .query('SELECT * FROM audit_logs ORDER BY created_at_utc DESC LIMIT ?')
+      .all(Math.max(1, Math.min(limit, 500))) as AuditLogRow[];
+  }
+
+  wipeAllLocalData(correlationId: string): { tablesCleared: number } {
+    const operationalTables = [
+      'automation_executions',
+      'automation_rules',
+      'event_relationships',
+      'event_evidence',
+      'events',
+      'visual_observations',
+      'tracked_entities',
+      'analytics_snapshots',
+      'camera_sessions',
+      'user_settings',
+      'audit_logs',
+    ];
+    this.db.transaction(() => {
+      for (const tbl of operationalTables) {
+        this.db.run(`DELETE FROM ${tbl}`);
+      }
+      this.recordAudit(correlationId, 'privacy.full_wipe', { tablesCleared: operationalTables.length });
+    })();
+    this.db.run('VACUUM;');
+    return { tablesCleared: operationalTables.length };
+  }
+
+  getTableCount(): number {
+    const row = this.db
+      .query("SELECT COUNT(*) as cnt FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")
+      .get() as { cnt: number };
+    return row.cnt;
+  }
+
+  close(): void {
+    this.db.close();
+  }
+}
+
+export function getDefaultDbPath(dataDir: string): string {
+  return join(dataDir, 'uvi.sqlite');
+}

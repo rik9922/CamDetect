@@ -29,3 +29,10 @@ All notable changes to Universal Visual Intelligence (UVI) are documented here.
 - Set up Bun monorepo workspace (`package.json`, `bun.lock`, `tsconfig.base.json`, `LICENSE`, `CONTRIBUTING.md`, `models/manifests/README.md`, `scripts/lint.ts`).
 - Added `@uvi/utilities` (redacted JSON logger, fail-fast loopback config loader, origin allowlist), `@uvi/local-runtime` (minimal `127.0.0.1` health & capabilities gateway), `@uvi/web` (honest light-first status shell), `engines/vision` (Python 3.12 capability module), and `.github/workflows/ci.yml`.
 - Verified end-to-end via `/opt/homebrew/bin/bun run verify` (`31/31` tests passing, strict `tsc --noEmit` passing across 4 packages/apps, lint PASS).
+
+### Added — P03 (Local Runtime, Gateway, Model Registry & Security Foundation)
+- Added SQLite 3 WAL schema (`infrastructure/database/migrations/0001_initial.sql`) and `UviDatabase` (`bun:sqlite`) with idempotent migrations, safe defaults, redacted audit logs, and transactional `wipeAllLocalData()`.
+- Added loopback `Host` DNS-rebinding check, constant-time pairing token auth, sliding-window `RateLimiter`, bounded JSON body reader, full P03 control-plane routes, and authenticated schema-validated WebSocket (`/api/v1/ws`).
+- Added manifest-driven `ModelRegistry` with all 9 states, explicit consent gate, SHA-256 verifier, and `UNDER_EVALUATION` sample manifest.
+- Added bounded JSON-line stdio Python 3.12 worker (`uvi_vision.worker`) and `VisionWorkerSupervisor` with startup ping/capabilities and restart cap.
+- Verified end-to-end via `/opt/homebrew/bin/bun run verify` (`41/41` tests green across TS/Python/Figma).

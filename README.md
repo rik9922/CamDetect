@@ -11,7 +11,7 @@ Universal Visual Intelligence is a local-first, privacy-preserving web visual-in
 ## Current Status
 
 - **Design System & Figma Plugin (`figma-plugin/`)**: Complete local Figma Development Plugin generating 3 Starter-safe pages, 69 bound variables, 51 styles, 44 SVG icons, 17 named Figma `SectionNode`s, 7 `ComponentSet`s + 13 standalone components (`282` real `InstanceNode`s), **73 editable screens**, and **667 same-page prototype links** across 7 flows (`Journeys A–G`). Verified via `bun test` (`13 pass, 0 fail`). Live Figma Desktop visual import remains a manual user step.
-- **Software Implementation Phase**: **P02 (`PASS` — monorepo workspace, strict TS, lint, CI, minimal runtime/web/vision shells, `bun run verify` green: 31/31 tests)**. P00 live webcam / `mediapipe` / Ollama VLM benchmarks remain transparently tracked as open prerequisites for model-shipping phases (see [IMPLEMENTATION_STATUS.md](docs/implementation/IMPLEMENTATION_STATUS.md), [P01_REPORT.md](docs/phases/P01_REPORT.md), and [P02_REPORT.md](docs/phases/P02_REPORT.md)). Next: **P03**.
+- **Software Implementation Phase**: **P03 (`PASS` — SQLite WAL persistence, security guards, pairing auth, validated WebSocket, Python worker supervisor, SHA-256 model registry; `41/41` tests green)**. GitHub Actions CI (`eb8c736`) passing. P00 live webcam / `mediapipe` / Ollama VLM benchmarks remain transparently tracked as open prerequisites for model-shipping phases (see [IMPLEMENTATION_STATUS.md](docs/implementation/IMPLEMENTATION_STATUS.md) and [P03_REPORT.md](docs/phases/P03_REPORT.md)). Next: **P04**.
 
 ## Repository Layout
 
