@@ -16,6 +16,7 @@
         "@uvi/contracts": "workspace:*",
         "@uvi/hands-gestures": "workspace:*",
         "@uvi/motion-zones": "workspace:*",
+        "@uvi/object-interactions": "workspace:*",
         "@uvi/pose-posture": "workspace:*",
         "@uvi/utilities": "workspace:*",
       },
@@ -61,6 +62,14 @@
       "version": "1.0.0",
       "dependencies": {
         "@uvi/contracts": "workspace:*",
+      },
+    },
+    "packages/object-interactions": {
+      "name": "@uvi/object-interactions",
+      "version": "1.0.0",
+      "dependencies": {
+        "@uvi/contracts": "workspace:*",
+        "@uvi/motion-zones": "workspace:*",
       },
     },
     "packages/pose-posture": {
@@ -143,6 +152,8 @@
     "@uvi/model-interfaces": ["@uvi/model-interfaces@workspace:packages/model-interfaces"],
 
     "@uvi/motion-zones": ["@uvi/motion-zones@workspace:packages/motion-zones"],
+
+    "@uvi/object-interactions": ["@uvi/object-interactions@workspace:packages/object-interactions"],
 
     "@uvi/pose-posture": ["@uvi/pose-posture@workspace:packages/pose-posture"],
 

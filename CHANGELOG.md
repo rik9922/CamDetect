@@ -90,3 +90,10 @@ All notable changes to Universal Visual Intelligence (UVI) are documented here.
 - Seeded `motion-zones` module in SQLite, added `zones` CRUD (`GET`/`POST`/`DELETE /api/v1/zones` with `DELETE` CORS & WS broadcasts), `motion_evaluate` worker IPC, and `POST /api/v1/motion/evaluate`.
 - Added `#toggleZoneOverlay`, safe SVG dashed `renderZones()`, and `/api/v1/zones` polling in `apps/web`.
 - Verified end-to-end via `/opt/homebrew/bin/bun run verify` (`98/98` tests green) plus stock Python `3.12` stdlib check (`20 ok, 1 skipped`).
+
+### Added — P11 (P10 Hardening, `@uvi/object-interactions`, Python Parity & Studio Proximity Overlay)
+- Hardened `POST /api/v1/motion/evaluate` to validate every inline zone entry via `validateZonePolygon()` (`400`).
+- Added `ObjectZoneOccupancy` and `HandObjectProximity` to `@uvi/contracts`.
+- Created `@uvi/object-interactions` and pure-stdlib Python parity (`engines/vision/uvi_vision/interactions.py`) with temporal hold gating, object-only zone occupancy, and mandatory `PROXIMITY_UNCERTAINTY_NOTE`.
+- Seeded `object-interactions` module in SQLite, added `interactions_evaluate` worker IPC, `POST /api/v1/interactions/evaluate`, and Studio `#toggleProximityOverlay` + safe SVG `renderProximities()`.
+- Verified end-to-end via `/opt/homebrew/bin/bun run verify` (`103/103` tests green) plus stock Python `3.12` stdlib check (`22 ok, 1 skipped`).

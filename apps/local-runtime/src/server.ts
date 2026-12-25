@@ -16,6 +16,7 @@ import {
 } from '@uvi/contracts';
 import { analyzeHandGeometry } from '@uvi/hands-gestures';
 import { analyzeTrackMotion, ZoneActivityMonitor, type ZoneTrackInput } from '@uvi/motion-zones';
+import { ObjectInteractionMonitor, type ObjectTrackInput } from '@uvi/object-interactions';
 import { analyzePosePosture } from '@uvi/pose-posture';
 import { createLogger, isOriginAllowed, loadRuntimeConfig, type RuntimeConfig } from '@uvi/utilities';
 import { UviDatabase } from './db';
@@ -143,7 +144,7 @@ export function createLocalRuntimeServer(opts: LocalRuntimeServerOptions = {}): 
     p95LatencyMs: number | null;
   } => ({
     contractVersion: CONTRACT_VERSION,
-    phase: 'P10',
+    phase: 'P11',
     activeProfile: db.getActiveProfile()?.id ?? 'balanced',
     overloaded: telemetry.overloaded,
     overloadReason: telemetry.overloadReason,
@@ -245,7 +246,7 @@ export function createLocalRuntimeServer(opts: LocalRuntimeServerOptions = {}): 
         return Response.json(
           {
             contractVersion: CONTRACT_VERSION,
-            phase: 'P10',
+            phase: 'P11',
             platform: process.platform,
             arch: process.arch,
             bunVersion: Bun.version,
@@ -607,7 +608,7 @@ export function createLocalRuntimeServer(opts: LocalRuntimeServerOptions = {}): 
         return Response.json(
           {
             contractVersion: CONTRACT_VERSION,
-            phase: 'P10',
+            phase: 'P11',
             status: approvedReady > 0 ? 'READY' : 'MODEL_UNAVAILABLE',
             modelLoaded: approvedReady > 0,
             approvedModelsCount: approvedReady,
@@ -754,14 +755,23 @@ export function createLocalRuntimeServer(opts: LocalRuntimeServerOptions = {}): 
         }
         const tracks = body.data.tracks as ZoneTrackInput[];
         const sourceId = typeof body.data.sourceId === 'string' ? body.data.sourceId : undefined;
-        const zones: ZonePolygon[] = Array.isArray(body.data.zones)
-          ? (body.data.zones as ZonePolygon[])
-          : db.listZones(sourceId).map((r) => ({
-              id: r.id,
-              sourceId: r.source_id,
-              name: r.name,
-              polygon: JSON.parse(r.polygon_norm_json) as ZonePolygon['polygon'],
-            }));
+        let zones: ZonePolygon[];
+        if (Array.isArray(body.data.zones)) {
+          for (const z of body.data.zones) {
+            const zCheck = validateZonePolygon(z);
+            if (!zCheck.ok) {
+              return Response.json({ error: `Invalid inline zone: ${zCheck.errors.join('; ')}` }, { status: 400, headers: corsHeaders });
+            }
+          }
+          zones = body.data.zones as ZonePolygon[];
+        } else {
+          zones = db.listZones(sourceId).map((r) => ({
+            id: r.id,
+            sourceId: r.source_id,
+            name: r.name,
+            polygon: JSON.parse(r.polygon_norm_json) as ZonePolygon['polygon'],
+          }));
+        }
         const calibration = isPlainObject(body.data.calibration)
           ? (body.data.calibration as unknown as SpatialCalibration)
           : null;
@@ -776,6 +786,73 @@ export function createLocalRuntimeServer(opts: LocalRuntimeServerOptions = {}): 
         const mon = new ZoneActivityMonitor(zones);
         const zres = mon.evaluate(tracks, frameId, nowMs);
         return Response.json({ motions, ...zres }, { headers: corsHeaders });
+      }
+
+      if (req.method === 'POST' && url.pathname === '/api/v1/interactions/evaluate') {
+        const deny = requireAuth();
+        if (deny) return deny;
+        const body = await readJsonBodyBounded(req);
+        if (!body.ok) return Response.json({ error: body.error }, { status: body.status, headers: corsHeaders });
+        if (!isPlainObject(body.data)) {
+          return Response.json({ error: 'Interactions payload must be a JSON object.' }, { status: 400, headers: corsHeaders });
+        }
+        const topRaw = validateWsEnvelope({
+          contractVersion: CONTRACT_VERSION,
+          type: 'interactions.evaluate',
+          correlationId,
+          sentAtUtc: new Date().toISOString(),
+          payload: body.data,
+        });
+        if (!topRaw.ok) {
+          return Response.json({ error: topRaw.errors.join('; ') }, { status: 400, headers: corsHeaders });
+        }
+        if (!Array.isArray(body.data.objectTracks)) {
+          return Response.json({ error: 'objectTracks must be an array.' }, { status: 400, headers: corsHeaders });
+        }
+        const hands: HandLandmarks[] = [];
+        if (Array.isArray(body.data.hands)) {
+          for (const h of body.data.hands) {
+            const hCheck = validateHandLandmarks(h);
+            if (!hCheck.ok) {
+              return Response.json({ error: `Invalid hand: ${hCheck.errors.join('; ')}` }, { status: 400, headers: corsHeaders });
+            }
+            hands.push(h as HandLandmarks);
+          }
+        }
+        const sourceId = typeof body.data.sourceId === 'string' ? body.data.sourceId : undefined;
+        let zones: ZonePolygon[];
+        if (Array.isArray(body.data.zones)) {
+          for (const z of body.data.zones) {
+            const zCheck = validateZonePolygon(z);
+            if (!zCheck.ok) {
+              return Response.json({ error: `Invalid inline zone: ${zCheck.errors.join('; ')}` }, { status: 400, headers: corsHeaders });
+            }
+          }
+          zones = body.data.zones as ZonePolygon[];
+        } else {
+          zones = db.listZones(sourceId).map((r) => ({
+            id: r.id,
+            sourceId: r.source_id,
+            name: r.name,
+            polygon: JSON.parse(r.polygon_norm_json) as ZonePolygon['polygon'],
+          }));
+        }
+        const proximityThresholdNorm =
+          typeof body.data.proximityThresholdNorm === 'number' && Number.isFinite(body.data.proximityThresholdNorm)
+            ? body.data.proximityThresholdNorm
+            : 0.08;
+        const minHoldMs =
+          typeof body.data.minHoldMs === 'number' && Number.isFinite(body.data.minHoldMs) ? body.data.minHoldMs : 0;
+        const mon = new ObjectInteractionMonitor({ zones, proximityThresholdNorm, minHoldMs });
+        const frameId = typeof body.data.frameId === 'number' && Number.isInteger(body.data.frameId) ? body.data.frameId : 1;
+        const nowMs = typeof body.data.nowMs === 'number' && Number.isFinite(body.data.nowMs) ? body.data.nowMs : Date.now();
+        const res = mon.evaluate({
+          objectTracks: body.data.objectTracks as ObjectTrackInput[],
+          hands,
+          frameId,
+          nowMs,
+        });
+        return Response.json(res, { headers: corsHeaders });
       }
 
       if (req.method === 'GET' && url.pathname === '/api/v1/models') {
@@ -907,7 +984,7 @@ export function createLocalRuntimeServer(opts: LocalRuntimeServerOptions = {}): 
     },
   });
 
-  logger.info('Local runtime listening', { host: cfg.host, port: server.port, phase: 'P10' });
+  logger.info('Local runtime listening', { host: cfg.host, port: server.port, phase: 'P11' });
 
   return {
     server,

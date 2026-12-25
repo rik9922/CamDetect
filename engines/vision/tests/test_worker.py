@@ -203,6 +203,23 @@ class TestVisionWorker(unittest.TestCase):
         self.assertIsNone(res["result"]["motions"][0]["physicalSpeedMetersPerSec"])
         self.assertEqual(res["result"]["occupancyByZone"]["z1"], ["Person 01"])
 
+    def test_interactions_evaluate(self) -> None:
+        res, _ = handle_message(
+            {
+                "id": "19",
+                "cmd": "interactions_evaluate",
+                "payload": {
+                    "objectTracks": [
+                        {"trackId": "o1", "tempLabel": "Object 01", "entityClass": "cup", "box": {"x": 0.4, "y": 0.4, "w": 0.1, "h": 0.1}}
+                    ],
+                    "hands": [{"handedness": "Right", "landmarks": [{"x": 0.51, "y": 0.45, "z": 0.0} for _ in range(21)]}],
+                    "minHoldMs": 0,
+                },
+            }
+        )
+        self.assertTrue(res["ok"])
+        self.assertTrue(res["result"]["proximities"][0]["near"])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1,6 +1,6 @@
 # Requirements Traceability Matrix — UVI
 
-- **Updated**: 2026-12-25 (P10)
+- **Updated**: 2026-12-25 (P11)
 - **Status values**: `SPECIFIED`, `DESIGNED_IN_FIGMA_PLUGIN`, `POC_TESTED`, `IMPLEMENTED`, `VERIFIED`, `BLOCKED`
 
 | Req ID | Priority | Phase | Design Reference (`figma-plugin`) | Code / POC | Verification / Evidence | Status |
@@ -16,7 +16,7 @@
 | `GST-001`..`GST-002` | P0/P1 | P08 | P01 `Hands & Gestures Detail` | `packages/hands-gestures/`, `engines/vision/uvi_vision/hands.py`, `apps/web/src/studio.js` | `hands-gestures.test.ts` + `test_hands.py` (9 gestures, finger counts `0..5`, debounce/cooldown, clamped config) | `VERIFIED` |
 | `POS-001` | P1 | P09 | P01 `Pose & Posture Detail` | `packages/pose-posture/`, `engines/vision/uvi_vision/pose.py`, `apps/local-runtime/src/server.ts` | `pose-posture.test.ts` + `test_pose.py` + `POST /api/v1/pose/evaluate` (`nonMedicalDisclaimer`) | `VERIFIED` |
 | `MOT-001` | P1 | P10 | P01 `Motion Analysis Detail`, P02 `Trajectory Visualisation` | `packages/motion-zones/`, `engines/vision/uvi_vision/motion.py`, `apps/local-runtime/src/{db,server}.ts`, `apps/web/src/studio.js` | `motion-zones.test.ts` + `test_motion.py` + `server.test.ts` (uncalibrated `null` speed, calibrated `m/s`, zone CRUD) | `VERIFIED` |
-| `OBJ-001` | P1 | P11 | P01 `Object Intelligence Detail`, `Environment Detail` | Not started | Scheduled P11 | `DESIGNED_IN_FIGMA_PLUGIN` |
+| `OBJ-001` | P1 | P11 | P01 `Object Intelligence Detail`, `Environment Detail` | `packages/object-interactions/`, `engines/vision/uvi_vision/interactions.py`, `apps/local-runtime/src/server.ts`, `apps/web/src/studio.js` | `object-interactions.test.ts` + `test_interactions.py` + `server.test.ts` (`PROXIMITY_UNCERTAINTY_NOTE`, temporal hold) | `VERIFIED` |
 | `EVT-001`..`EVT-003` | P0 | P12 | P00 `Event Lifecycle Matrix`, P01 `Events & Timeline`, `Drawer`, `Evidence` | `packages/contracts/src/index.ts` (`isValidEventTransition`) | `contracts.test.ts` enforces `DETECTED → OBSERVING → CONFIRMED → ...` (`6 pass, 0 fail`) | `POC_TESTED` |
 | `AI-001`..`AI-003` | P1 | P13 | P01 `AI Companion Workspace` & `Evidence References` | `packages/contracts/src/index.ts`, `poc/poc-c-local-ai/` | `contracts.test.ts` validates grounded commentary; live Ollama `BLOCKED_OLLAMA_UNAVAILABLE` | `POC_TESTED` |
 | `FUN-001` | P2 | P14 | P02 `Experiences` (4 screens) | Not started | Scheduled P14 | `DESIGNED_IN_FIGMA_PLUGIN` |

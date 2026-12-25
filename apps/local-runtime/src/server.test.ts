@@ -13,7 +13,7 @@ describe('@uvi/local-runtime (P03 control plane & security)', () => {
       expect(res.headers.get('access-control-allow-origin')).toBe('http://127.0.0.1:4174');
       const data = (await res.json()) as Record<string, unknown>;
       expect(data.contractVersion).toBe(CONTRACT_VERSION);
-      expect(data.phase).toBe('P10');
+      expect(data.phase).toBe('P11');
       expect(data.bindAddress).toBe('127.0.0.1');
       expect(data.rawVideoStored).toBe(false);
 
@@ -316,11 +316,11 @@ describe('@uvi/local-runtime (P03 control plane & security)', () => {
       const detRes = await fetch(`http://127.0.0.1:${h.port}/api/v1/detections/status`);
       expect(detRes.status).toBe(200);
       const det = (await detRes.json()) as any;
-      expect(det.phase).toBe('P10');
+      expect(det.phase).toBe('P11');
       expect(det.status).toBe('MODEL_UNAVAILABLE');
       expect(det.modelLoaded).toBe(false);
       expect(det.approvedModelsCount).toBe(0);
-      expect(det.modules.length).toBe(5);
+      expect(det.modules.length).toBe(6);
 
       // Auth & validation checks
       const unauth = await fetch(`http://127.0.0.1:${h.port}/api/v1/modules/human-detection`, {
@@ -696,6 +696,49 @@ describe('@uvi/local-runtime (P03 control plane & security)', () => {
       await new Promise((r) => setTimeout(r, 25));
       ws.close();
       expect(wsMsgs.some((m) => m.type === 'zone.updated' && m.payload.zone.id === 'zone-entry')).toBe(true);
+
+      // P10 hardening: invalid inline zone on /api/v1/motion/evaluate -> 400
+      const badInlineZone = await fetch(`http://127.0.0.1:${h.port}/api/v1/motion/evaluate`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ tracks: [track], zones: [{ id: 'bad', name: 'Bad', polygon: [] }] }),
+      });
+      expect(badInlineZone.status).toBe(400);
+    } finally {
+      await h.stop();
+    }
+  });
+
+  test('P11: evaluates object-zone occupancy & hand-object proximity safely without intent claims', async () => {
+    const h = createLocalRuntimeServer({ portOverride: 0 });
+    const headers = { 'x-uvi-token': h.pairingToken, 'content-type': 'application/json' };
+    try {
+      const hand = { handedness: 'Right', landmarks: Array.from({ length: 21 }, () => ({ x: 0.52, y: 0.45, z: 0 })) };
+      const cup = { trackId: 'obj-1', tempLabel: 'Object 01', entityClass: 'cup', box: { x: 0.4, y: 0.4, w: 0.1, h: 0.1 } };
+      const zone = {
+        id: 'desk',
+        sourceId: 'replay-synthetic',
+        name: 'Desk',
+        polygon: [{ x: 0.3, y: 0.3 }, { x: 0.7, y: 0.3 }, { x: 0.7, y: 0.7 }, { x: 0.3, y: 0.7 }],
+      };
+
+      const res = await fetch(`http://127.0.0.1:${h.port}/api/v1/interactions/evaluate`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ objectTracks: [cup], hands: [hand], zones: [zone], frameId: 1, nowMs: 100 }),
+      });
+      expect(res.status).toBe(200);
+      const data = (await res.json()) as any;
+      expect(data.objectZoneOccupancy[0].status).toBe('entered');
+      expect(data.proximities[0].near).toBe(true);
+      expect(data.proximities[0].uncertainty).toContain('cannot confirm physical contact');
+
+      const badRaw = await fetch(`http://127.0.0.1:${h.port}/api/v1/interactions/evaluate`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ objectTracks: [cup], imageBase64: 'AAAA' }),
+      });
+      expect(badRaw.status).toBe(400);
     } finally {
       await h.stop();
     }

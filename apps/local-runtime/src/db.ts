@@ -204,6 +204,15 @@ export class UviDatabase {
                  'Computes normalized movement direction and polygon zone crossings. Physical speed and distance are never reported without explicit spatial calibration.')`
       )
       .run();
+
+    this.db
+      .query(
+        `INSERT OR IGNORE INTO intelligence_modules
+         (id, name, category, model_version_id, is_enabled, sampling_fps, threshold, limitations)
+         VALUES ('object-interactions', 'Object & Hand Interactions', 'interactions', NULL, 0, 10, 0.08,
+                 'Tracks object-zone occupancy and 2D hand-to-object proximity with temporal hold. Cannot confirm physical contact, grasping, or user intent.')`
+      )
+      .run();
   }
 
   listCameras(): CameraSourceRow[] {

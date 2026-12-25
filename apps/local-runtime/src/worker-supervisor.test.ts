@@ -107,6 +107,15 @@ describe('VisionWorkerSupervisor (P03 bounded IPC)', () => {
       expect((motRes.motions as any[])[0].direction).toBe('right');
       expect((motRes.motions as any[])[0].physicalSpeedMetersPerSec).toBeNull();
 
+      const intRes = await sup.sendCommand('interactions_evaluate', 3000, {
+        objectTracks: [
+          { trackId: 'o1', tempLabel: 'Object 01', entityClass: 'cup', box: { x: 0.4, y: 0.4, w: 0.1, h: 0.1 } },
+        ],
+        hands: [{ handedness: 'Right', landmarks: Array.from({ length: 21 }, () => ({ x: 0.51, y: 0.45, z: 0 })) }],
+        minHoldMs: 0,
+      });
+      expect((intRes.proximities as any[])[0].near).toBe(true);
+
       await expect(
         sup.sendCommand('analyze_meta', 3000, {
           nested: { imageBase64: 'AAAA' },

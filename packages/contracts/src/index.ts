@@ -196,6 +196,29 @@ export interface ZoneTransition {
   observedAtUtc: string;
 }
 
+export interface ObjectZoneOccupancy {
+  zoneId: string;
+  zoneName: string;
+  objectTrackId: string;
+  tempLabel: string;
+  entityClass: string;
+  status: 'entered' | 'dwelling' | 'exited';
+  dwellMs: number;
+  frameId: number;
+}
+
+export interface HandObjectProximity {
+  handedness: 'Left' | 'Right' | 'Unknown';
+  objectTrackId: string;
+  tempLabel: string;
+  entityClass: string;
+  distanceNorm: number;
+  near: boolean;
+  holdMs: number;
+  observableSummary: string;
+  uncertainty: string;
+}
+
 export interface TemporaryTrack {
   trackId: string;
   sessionId: string;

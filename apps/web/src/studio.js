@@ -77,6 +77,7 @@
     toggleHandOverlay: document.getElementById('toggleHandOverlay'),
     togglePoseOverlay: document.getElementById('togglePoseOverlay'),
     toggleZoneOverlay: document.getElementById('toggleZoneOverlay'),
+    toggleProximityOverlay: document.getElementById('toggleProximityOverlay'),
     confidenceSlider: document.getElementById('confidenceSlider'),
     confidenceValue: document.getElementById('confidenceValue'),
   };
@@ -351,6 +352,7 @@
   let lastHands = [];
   let lastPoses = [];
   let lastZones = [];
+  let lastProximities = [];
 
   const POSE_EDGES = [
     ['left_shoulder', 'right_shoulder'],
@@ -377,9 +379,43 @@
     lastHands = [];
     lastPoses = [];
     lastZones = [];
+    lastProximities = [];
     if (!els.detectionOverlay) return;
     while (els.detectionOverlay.firstChild) {
       els.detectionOverlay.removeChild(els.detectionOverlay.firstChild);
+    }
+  }
+
+  function renderProximities(proximities) {
+    if (!els.detectionOverlay) return;
+    lastProximities = Array.isArray(proximities) ? proximities : [];
+    els.detectionOverlay.querySelectorAll('[data-layer="proximity"]').forEach((el) => el.remove());
+    if (els.toggleProximityOverlay && !els.toggleProximityOverlay.checked) return;
+
+    for (const p of lastProximities) {
+      if (!p || !p.near || !p.from || !p.to) continue;
+      const line = document.createElementNS(SVG_NS, 'line');
+      line.setAttribute('data-layer', 'proximity');
+      line.setAttribute('x1', (Math.max(0, Math.min(1, p.from.x)) * 1000).toFixed(1));
+      line.setAttribute('y1', (Math.max(0, Math.min(1, p.from.y)) * 1000).toFixed(1));
+      line.setAttribute('x2', (Math.max(0, Math.min(1, p.to.x)) * 1000).toFixed(1));
+      line.setAttribute('y2', (Math.max(0, Math.min(1, p.to.y)) * 1000).toFixed(1));
+      line.setAttribute('stroke', '#147D73');
+      line.setAttribute('stroke-width', '2.5');
+      line.setAttribute('stroke-dasharray', '4 4');
+      els.detectionOverlay.appendChild(line);
+
+      const mx = ((Math.max(0, Math.min(1, p.from.x)) + Math.max(0, Math.min(1, p.to.x))) / 2) * 1000;
+      const my = ((Math.max(0, Math.min(1, p.from.y)) + Math.max(0, Math.min(1, p.to.y))) / 2) * 1000;
+      const tag = document.createElementNS(SVG_NS, 'text');
+      tag.setAttribute('data-layer', 'proximity');
+      tag.setAttribute('x', mx.toFixed(1));
+      tag.setAttribute('y', Math.max(18, my - 6).toFixed(1));
+      tag.setAttribute('fill', '#E1F2EE');
+      tag.setAttribute('font-size', '13');
+      tag.setAttribute('font-weight', '600');
+      tag.textContent = 'near · 2D only';
+      els.detectionOverlay.appendChild(tag);
     }
   }
 
@@ -897,6 +933,7 @@
   els.toggleHandOverlay.addEventListener('change', () => renderHands(lastHands));
   els.togglePoseOverlay.addEventListener('change', () => renderPose(lastPoses));
   els.toggleZoneOverlay.addEventListener('change', () => renderZones(lastZones));
+  els.toggleProximityOverlay.addEventListener('change', () => renderProximities(lastProximities));
   els.confidenceSlider.addEventListener('input', () => {
     els.confidenceValue.textContent = Number(els.confidenceSlider.value).toFixed(2);
     renderDetections(lastDetections);

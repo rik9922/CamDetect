@@ -7,6 +7,7 @@
     "@uvi/contracts": "workspace:*",
     "@uvi/hands-gestures": "workspace:*",
     "@uvi/motion-zones": "workspace:*",
+    "@uvi/object-interactions": "workspace:*",
     "@uvi/pose-posture": "workspace:*",
     "@uvi/utilities": "workspace:*"
   },
