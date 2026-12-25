@@ -1,0 +1,45 @@
+{
+  "poc": "POC-B-Vision",
+  "timestamp_utc": "2026-12-25T10:51:06Z",
+  "python_version": "3.12.14",
+  "platform": "macOS-27.3-arm64-arm-64bit",
+  "clip_exists": true,
+  "clip_path": "/Users/ritik/Documents/CamDetect/poc/poc-b-vision/synthetic_test_clip.mp4",
+  "clip_sha256": "9319bccba7f00e3d99cebc2264781f2d3ab6c1dd29742eefc8766854b5e10337",
+  "clip_bytes": 48562,
+  "packages": {
+    "numpy": {
+      "installed": true,
+      "version": "2.5.5"
+    },
+    "cv2": {
+      "installed": true,
+      "version": "5.1.0"
+    },
+    "mediapipe": {
+      "installed": false,
+      "error": "ModuleNotFoundError: No module named 'mediapipe'"
+    },
+    "onnxruntime": {
+      "installed": true,
+      "version": "1.32.0"
+    }
+  },
+  "missing_packages": [
+    "mediapipe"
+  ],
+  "benchmarks": {
+    "decode_frames": 90,
+    "total_ms": 99.36,
+    "p50_ms": 1.069,
+    "p95_ms": 1.12,
+    "onnxruntime_providers": [
+      "CoreMLExecutionProvider",
+      "AzureExecutionProvider",
+      "CPUExecutionProvider"
+    ],
+    "note": "Decode + mean baseline + ORT providers only; model weights not yet approved/downloaded."
+  },
+  "status": "PARTIAL_DECODE_WITH_MISSING_PACKAGES",
+  "repro_install_hint": "python3.12 -m venv .venv && .venv/bin/pip install numpy opencv-python-headless mediapipe onnxruntime"
+}

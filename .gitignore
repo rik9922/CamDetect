@@ -1,0 +1,27 @@
+# Dependencies & caches
+node_modules/
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# OS & editor files
+.DS_Store
+*.swp
+.idea/
+.vscode/
+
+# Environment & secrets (none required for local-first UVI)
+.env
+.env.local
+*.pem
+*.key
+
+# Runtime media / temporary captures (never commit raw footage)
+*.raw
+captures/
+tmp/
+poc/*/results_local.json
+
+# Logs
+*.log

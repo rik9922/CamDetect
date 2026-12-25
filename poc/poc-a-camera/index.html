@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>UVI — POC A Camera Spike (Loopback Only)</title>
+  <style>
+    body { font-family: Inter, -apple-system, sans-serif; background: #F4F6F2; color: #15231F; padding: 24px; max-width: 920px; margin: 0 auto; }
+    .card { background: #fff; border: 1px solid #DDE3DC; border-radius: 12px; padding: 18px; margin-bottom: 16px; }
+    video { width: 100%; max-height: 440px; background: #1C2623; border-radius: 10px; display: block; }
+    button { background: #147D73; color: #fff; border: none; border-radius: 8px; padding: 9px 14px; font-weight: 600; cursor: pointer; }
+    button.stop { background: #C63D38; }
+    button.sec { background: #fff; color: #15231F; border: 1px solid #C5CFC4; }
+    .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 12px; }
+    .pill { background: #E7F3F1; color: #0B4A44; padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; }
+    pre { background: #15231F; color: #EBF1EE; padding: 12px; border-radius: 8px; font-size: 12px; overflow: auto; }
+  </style>
+</head>
+<body>
+  <h1>UVI — POC A: Local Camera Spike</h1>
+  <div class="card">
+    <p><strong>Privacy notice:</strong> Video stays strictly inside this browser tab on <code>127.0.0.1</code>. No frames are recorded, uploaded, or sent over WebSocket.</p>
+    <div class="row">
+      <select id="devices"><option value="">Default camera</option></select>
+      <button id="listBtn" class="sec">Refresh Devices</button>
+      <button id="startBtn">Start Camera (Ask Permission)</button>
+      <button id="stopBtn" class="stop">Stop All</button>
+      <span id="statePill" class="pill">IDLE</span>
+    </div>
+    <video id="preview" autoplay playsinline muted></video>
+  </div>
+  <div class="card">
+    <h3>Negotiated Capabilities &amp; Decoupled Sampling Loop</h3>
+    <pre id="stats">Click "Start Camera" to inspect resolution, FPS, and loop timing.</pre>
+  </div>
+  <canvas id="sampler" width="320" height="180" style="display:none;"></canvas>
+  <script>
+    const video = document.getElementById('preview');
+    const devicesSel = document.getElementById('devices');
+    const statePill = document.getElementById('statePill');
+    const statsEl = document.getElementById('stats');
+    const canvas = document.getElementById('sampler');
+    const ctx = canvas.getContext('2d');
+    let stream = null;
+    let timer = null;
+    let sampled = 0;
+
+    async function refreshDevices() {
+      const list = await navigator.mediaDevices.enumerateDevices();
+      devicesSel.innerHTML = '';
+      for (const d of list.filter(x => x.kind === 'videoinput')) {
+        const opt = document.createElement('option');
+        opt.value = d.deviceId;
+        opt.textContent = d.label || ('Camera ' + (devicesSel.options.length + 1));
+        devicesSel.appendChild(opt);
+      }
+    }
+
+    function stopAll() {
+      if (timer) { clearInterval(timer); timer = null; }
+      if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; }
+      video.srcObject = null;
+      statePill.textContent = 'STOPPED';
+    }
+
+    document.getElementById('listBtn').onclick = refreshDevices;
+    document.getElementById('stopBtn').onclick = stopAll;
+    document.getElementById('startBtn').onclick = async () => {
+      stopAll();
+      statePill.textContent = 'REQUESTING_PERMISSION';
+      try {
+        const dev = devicesSel.value;
+        stream = await navigator.mediaDevices.getUserMedia({
+          video: dev ? { deviceId: { exact: dev }, width: { ideal: 1280 }, height: { ideal: 720 } } : { width: { ideal: 1280 }, height: { ideal: 720 } },
+          audio: false,
+        });
+        video.srcObject = stream;
+        const track = stream.getVideoTracks()[0];
+        track.addEventListener('ended', () => { statePill.textContent = 'DEVICE_LOST'; });
+        statePill.textContent = 'LIVE';
+        await refreshDevices();
+        sampled = 0;
+        timer = setInterval(() => {
+          if (video.readyState >= 2) {
+            const t0 = performance.now();
+            ctx.drawImage(video, 0, 0, 320, 180);
+            const dt = (performance.now() - t0).toFixed(2);
+            sampled++;
+            statsEl.textContent = JSON.stringify({
+              state: statePill.textContent,
+              label: track.label,
+              settings: track.getSettings(),
+              sampledFrames: sampled,
+              lastSampleDrawMs: Number(dt),
+              rawVideoSaved: false,
+            }, null, 2);
+          }
+        }, 100);
+      } catch (e) {
+        statePill.textContent = e.name === 'NotAllowedError' ? 'PERMISSION_DENIED' : 'ERROR';
+        statsEl.textContent = String(e);
+      }
+    };
+    navigator.mediaDevices?.addEventListener('devicechange', refreshDevices);
+    window.addEventListener('beforeunload', stopAll);
+  </script>
+</body>
+</html>

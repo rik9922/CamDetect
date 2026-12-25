@@ -1,0 +1,18 @@
+{
+  "name": "uvi-figma-plugin",
+  "id": "uvi-local-design-generator",
+  "api": "1.0.0",
+  "main": "dist/code.js",
+  "ui": "dist/ui.html",
+  "editorType": ["figma"],
+  "documentAccess": "dynamic-page",
+  "networkAccess": {
+    "allowedDomains": ["none"]
+  },
+  "relaunchButtons": [
+    {
+      "command": "open-generator",
+      "name": "Regenerate [UVI] Screens"
+    }
+  ]
+}

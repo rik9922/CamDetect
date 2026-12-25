@@ -1,0 +1,14 @@
+{
+  "poc": "POC-C-Local-AI",
+  "timestamp_utc": "2026-12-25T10:51:06.927Z",
+  "endpoint": "http://127.0.0.1:11434",
+  "loopback_only": true,
+  "frame_exists": true,
+  "frame_sha256": "10d123e87a510b7d8e25773aba9e616bec6d3d457a79efdfb36e591e1fc41697",
+  "ollama_reachable": false,
+  "installed_models": [],
+  "status": "BLOCKED_OLLAMA_UNAVAILABLE",
+  "benchmark": null,
+  "unblock_hint": "Run `ollama serve` locally, pull an approved quantized VLM (after licence check), then re-run this script.",
+  "error": "TypeError: ECONNREFUSED: Unable to connect. Is the computer able to access the url?"
+}
