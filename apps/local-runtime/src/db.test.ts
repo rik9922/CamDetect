@@ -12,6 +12,7 @@ describe('UviDatabase (SQLite 3 WAL persistence)', () => {
       const cams = db.listCameras();
       expect(cams.length).toBe(1);
       expect(cams[0]?.adapter_type).toBe('replay');
+      expect(cams[0]?.redacted_endpoint).toBeNull();
       const mods = db.listModules();
       expect(mods.map((m) => m.id)).toEqual([
         'hands-gestures',

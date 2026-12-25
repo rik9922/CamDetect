@@ -558,6 +558,26 @@ export interface AnalyticsSummaryReport {
   note: string;
 }
 
+export interface MultiCameraSlotStatus {
+  sourceId: string;
+  sessionId: string;
+  adapterType: CameraAdapterType;
+  state: CameraSessionState;
+  isSimulatedReplay: boolean;
+  crossCameraLinkingAllowed: false;
+  startedAtUtc: string;
+}
+
+export interface MultiCameraStatusSnapshot {
+  multiCameraEnabled: boolean;
+  rtspEnabled: boolean;
+  maxConcurrentCameras: number;
+  crossCameraReIdEnabled: false;
+  activeCount: number;
+  slots: MultiCameraSlotStatus[];
+  note: string;
+}
+
 export interface WsEnvelope<T = unknown> {
   contractVersion: string;
   type: string;
@@ -784,6 +804,36 @@ export function validateHeatmapRequest(input: unknown): ValidationResult {
     });
   }
   scanForbiddenWsValues(r, errors, 'heatmapRequest');
+  return { ok: errors.length === 0, errors };
+}
+
+export function validateRtspRegistration(input: unknown): ValidationResult {
+  const errors: string[] = [];
+  if (!input || typeof input !== 'object' || Array.isArray(input)) {
+    return { ok: false, errors: ['RTSP registration must be a plain object'] };
+  }
+  const r = input as Record<string, unknown>;
+  if (typeof r.endpoint !== 'string' || r.endpoint.trim().length === 0 || r.endpoint.length > 512) {
+    errors.push('endpoint must be a non-empty RTSP URL (<= 512 chars)');
+  } else if (/[\r\n\0]/.test(r.endpoint)) {
+    errors.push('endpoint must not contain control characters');
+  } else {
+    try {
+      const u = new URL(r.endpoint.trim());
+      if (u.protocol !== 'rtsp:' && u.protocol !== 'rtsps:') {
+        errors.push('endpoint protocol must be rtsp:// or rtsps://');
+      }
+      if (!u.hostname) {
+        errors.push('endpoint must include a valid host');
+      }
+    } catch {
+      errors.push('endpoint must be a valid URL');
+    }
+  }
+  if (r.licenseAcknowledged !== true) {
+    errors.push('licenseAcknowledged must be true before registering an RTSP source (CAM-005)');
+  }
+  scanForbiddenWsValues(r, errors, 'rtspRegistration');
   return { ok: errors.length === 0, errors };
 }
 

@@ -14,7 +14,7 @@ describe('@uvi/local-runtime (P03 control plane & security)', () => {
       expect(res.headers.get('access-control-allow-origin')).toBe('http://127.0.0.1:4174');
       const data = (await res.json()) as Record<string, unknown>;
       expect(data.contractVersion).toBe(CONTRACT_VERSION);
-      expect(data.phase).toBe('P15');
+      expect(data.phase).toBe('P16');
       expect(data.bindAddress).toBe('127.0.0.1');
       expect(data.rawVideoStored).toBe(false);
 
@@ -317,7 +317,7 @@ describe('@uvi/local-runtime (P03 control plane & security)', () => {
       const detRes = await fetch(`http://127.0.0.1:${h.port}/api/v1/detections/status`);
       expect(detRes.status).toBe(200);
       const det = (await detRes.json()) as any;
-      expect(det.phase).toBe('P15');
+      expect(det.phase).toBe('P16');
       expect(det.status).toBe('MODEL_UNAVAILABLE');
       expect(det.modelLoaded).toBe(false);
       expect(det.approvedModelsCount).toBe(0);
@@ -1288,7 +1288,14 @@ describe('@uvi/local-runtime (P03 control plane & security)', () => {
       expect(sum.report.confirmedCount).toBe(1);
       expect(sum.report.coverageRatio).toBe(0.5);
 
-      // Save & list snapshot
+      // Save & list snapshot + P15 hardening (unknown sessionId -> 404)
+      const badSnap = await fetch(`http://127.0.0.1:${h.port}/api/v1/analytics/snapshots`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ sessionId: 'sess_does_not_exist' }),
+      });
+      expect(badSnap.status).toBe(404);
+
       const snapRes = await fetch(`http://127.0.0.1:${h.port}/api/v1/analytics/snapshots`, {
         method: 'POST',
         headers,
@@ -1324,6 +1331,134 @@ describe('@uvi/local-runtime (P03 control plane & security)', () => {
       expect(await expCsv.text()).toContain('section,key,confirmed_count');
     } finally {
       await h.stop();
+    }
+  });
+
+  test('P16: phase-gated RTSP credential redaction, multi-camera single-source gate & concurrent isolation', async () => {
+    // Default server: both RTSP & multi-camera gated off
+    const h = createLocalRuntimeServer({ portOverride: 0 });
+    const headers = { 'x-uvi-token': h.pairingToken, 'content-type': 'application/json' };
+    try {
+      const st = (await fetch(`http://127.0.0.1:${h.port}/api/v1/multi-camera/status`).then((r) => r.json())) as any;
+      expect(st.multiCameraEnabled).toBe(false);
+      expect(st.rtspEnabled).toBe(false);
+      expect(st.crossCameraReIdEnabled).toBe(false);
+
+      // Register second local browser camera
+      expect(
+        (
+          await fetch(`http://127.0.0.1:${h.port}/api/v1/cameras`, {
+            method: 'POST',
+            headers,
+            body: JSON.stringify({ id: 'cam-2', name: 'USB Cam 2', adapterType: 'usb' }),
+          })
+        ).status
+      ).toBe(201);
+
+      // Start session on replay-synthetic -> LIVE, then attempt second LIVE on cam-2 -> 409
+      const s1 = ((await fetch(`http://127.0.0.1:${h.port}/api/v1/sessions`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ sourceId: 'replay-synthetic' }),
+      }).then((r) => r.json())) as any).session.id as string;
+      const s2 = ((await fetch(`http://127.0.0.1:${h.port}/api/v1/sessions`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ sourceId: 'cam-2' }),
+      }).then((r) => r.json())) as any).session.id as string;
+
+      expect(
+        (
+          await fetch(`http://127.0.0.1:${h.port}/api/v1/sessions/${s1}/state`, {
+            method: 'PATCH',
+            headers,
+            body: JSON.stringify({ state: 'LIVE' }),
+          })
+        ).status
+      ).toBe(200);
+
+      const blockedMulti = await fetch(`http://127.0.0.1:${h.port}/api/v1/sessions/${s2}/state`, {
+        method: 'PATCH',
+        headers,
+        body: JSON.stringify({ state: 'LIVE' }),
+      });
+      expect(blockedMulti.status).toBe(409);
+
+      // Protect built-in replay camera from deletion (409)
+      expect(
+        (await fetch(`http://127.0.0.1:${h.port}/api/v1/cameras/replay-synthetic`, { method: 'DELETE', headers })).status
+      ).toBe(409);
+      expect(
+        (await fetch(`http://127.0.0.1:${h.port}/api/v1/cameras/cam-2`, { method: 'DELETE', headers })).status
+      ).toBe(200);
+      expect((await fetch(`http://127.0.0.1:${h.port}/api/v1/cameras/%E0%A4%A`)).status).toBe(400);
+    } finally {
+      await h.stop();
+    }
+
+    // Opt-in server: RTSP enabled (still no live decoder, credentials redacted) + multi-camera enabled
+    const h2 = createLocalRuntimeServer({ portOverride: 0, rtspEnabled: true, multiCameraEnabled: true, maxConcurrentCameras: 2 });
+    const h2Headers = { 'x-uvi-token': h2.pairingToken, 'content-type': 'application/json' };
+    try {
+      const noLic = await fetch(`http://127.0.0.1:${h2.port}/api/v1/cameras`, {
+        method: 'POST',
+        headers: h2Headers,
+        body: JSON.stringify({
+          id: 'rtsp-1',
+          name: 'Lobby RTSP',
+          adapterType: 'rtsp',
+          endpoint: 'rtsp://admin:supersecret@192.168.1.99:554/stream1',
+          licenseAcknowledged: false,
+        }),
+      });
+      expect(noLic.status).toBe(400);
+
+      const rtspOkRes = await fetch(`http://127.0.0.1:${h2.port}/api/v1/cameras`, {
+        method: 'POST',
+        headers: h2Headers,
+        body: JSON.stringify({
+          id: 'rtsp-1',
+          name: 'Lobby RTSP',
+          adapterType: 'rtsp',
+          endpoint: 'rtsp://admin:supersecret@192.168.1.99:554/stream1',
+          licenseAcknowledged: true,
+        }),
+      });
+      expect(rtspOkRes.status).toBe(201);
+      const rtspText = await rtspOkRes.text();
+      expect(rtspText).not.toContain('supersecret');
+      expect(rtspText).not.toContain('admin');
+      const rtspData = JSON.parse(rtspText) as any;
+      expect(rtspData.credentialStored).toBe(false);
+      expect(rtspData.ingestStatus).toBe('PHASE_GATED_NO_ACTIVE_DECODER');
+      expect(rtspData.camera.redacted_endpoint).toBe('rtsp://[REDACTED]@192.168.1.99:554/stream1');
+
+      // Audit logs must also never contain plaintext password
+      const diagText = await fetch(`http://127.0.0.1:${h2.port}/api/v1/diagnostics`, { headers: h2Headers }).then((r) => r.text());
+      expect(diagText).not.toContain('supersecret');
+
+      // Concurrent 2 sessions allowed with crossCameraLinkingAllowed: false
+      const sa = ((await fetch(`http://127.0.0.1:${h2.port}/api/v1/sessions`, {
+        method: 'POST',
+        headers: h2Headers,
+        body: JSON.stringify({ sourceId: 'replay-synthetic' }),
+      }).then((r) => r.json())) as any).session.id as string;
+      const sb = ((await fetch(`http://127.0.0.1:${h2.port}/api/v1/sessions`, {
+        method: 'POST',
+        headers: h2Headers,
+        body: JSON.stringify({ sourceId: 'rtsp-1' }),
+      }).then((r) => r.json())) as any).session.id as string;
+      expect(
+        (await fetch(`http://127.0.0.1:${h2.port}/api/v1/sessions/${sa}/state`, { method: 'PATCH', headers: h2Headers, body: JSON.stringify({ state: 'LIVE' }) })).status
+      ).toBe(200);
+      expect(
+        (await fetch(`http://127.0.0.1:${h2.port}/api/v1/sessions/${sb}/state`, { method: 'PATCH', headers: h2Headers, body: JSON.stringify({ state: 'LIVE' }) })).status
+      ).toBe(200);
+      const st2 = (await fetch(`http://127.0.0.1:${h2.port}/api/v1/multi-camera/status`).then((r) => r.json())) as any;
+      expect(st2.activeCount).toBe(2);
+      expect(st2.crossCameraReIdEnabled).toBe(false);
+    } finally {
+      await h2.stop();
     }
   });
 

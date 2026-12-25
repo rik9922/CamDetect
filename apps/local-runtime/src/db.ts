@@ -22,6 +22,7 @@ export interface CameraSourceRow {
   name: string;
   adapter_type: 'browser' | 'usb' | 'rtsp' | 'replay';
   is_enabled: number;
+  redacted_endpoint: string | null;
   created_at_utc: string;
   updated_at_utc: string;
 }
@@ -307,14 +308,14 @@ export class UviDatabase {
 
   listCameras(): CameraSourceRow[] {
     return this.db
-      .query('SELECT id, name, adapter_type, is_enabled, created_at_utc, updated_at_utc FROM camera_sources ORDER BY id')
+      .query('SELECT id, name, adapter_type, is_enabled, redacted_endpoint, created_at_utc, updated_at_utc FROM camera_sources ORDER BY id')
       .all() as CameraSourceRow[];
   }
 
   getCamera(id: string): CameraSourceRow | null {
     return (
       (this.db
-        .query('SELECT id, name, adapter_type, is_enabled, created_at_utc, updated_at_utc FROM camera_sources WHERE id = ?')
+        .query('SELECT id, name, adapter_type, is_enabled, redacted_endpoint, created_at_utc, updated_at_utc FROM camera_sources WHERE id = ?')
         .get(id) as CameraSourceRow | null) ?? null
     );
   }
@@ -324,6 +325,7 @@ export class UviDatabase {
     name: string;
     adapterType: 'browser' | 'usb' | 'rtsp' | 'replay';
     deviceKey?: string | null;
+    redactedEndpoint?: string | null;
     isEnabled?: boolean;
   }): CameraSourceRow {
     const now = new Date().toISOString();
@@ -332,16 +334,30 @@ export class UviDatabase {
       .query(
         `INSERT INTO camera_sources
          (id, name, adapter_type, device_key, is_enabled, redacted_endpoint, created_at_utc, updated_at_utc)
-         VALUES (?, ?, ?, ?, ?, NULL, ?, ?)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(id) DO UPDATE SET
            name = excluded.name,
            adapter_type = excluded.adapter_type,
            device_key = excluded.device_key,
            is_enabled = excluded.is_enabled,
+           redacted_endpoint = excluded.redacted_endpoint,
            updated_at_utc = excluded.updated_at_utc`
       )
-      .run(input.id, input.name, input.adapterType, input.deviceKey ?? null, isEnabled, now, now);
+      .run(
+        input.id,
+        input.name,
+        input.adapterType,
+        input.deviceKey ?? null,
+        isEnabled,
+        input.redactedEndpoint ?? null,
+        now,
+        now
+      );
     return this.getCamera(input.id)!;
+  }
+
+  deleteCamera(id: string): boolean {
+    return this.db.query('DELETE FROM camera_sources WHERE id = ?').run(id).changes > 0;
   }
 
   getSession(id: string): CameraSessionRow | null {

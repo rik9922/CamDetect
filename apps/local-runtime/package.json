@@ -7,6 +7,7 @@
     "@uvi/ai-companion": "workspace:*",
     "@uvi/analytics": "workspace:*",
     "@uvi/automations-experiences": "workspace:*",
+    "@uvi/camera-interfaces": "workspace:*",
     "@uvi/contracts": "workspace:*",
     "@uvi/event-engine": "workspace:*",
     "@uvi/hands-gestures": "workspace:*",

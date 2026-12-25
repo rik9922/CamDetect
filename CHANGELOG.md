@@ -126,3 +126,11 @@ All notable changes to Universal Visual Intelligence (UVI) are documented here.
 - Created `@uvi/analytics` (`isValidatedEvent()`, `computeAnalyticsSummary()`, `computeSpatialHeatmap()`, formula-safe `formatAnalyticsReportCsv()`).
 - Added `analytics_snapshots` SQLite CRUD, `/api/v1/analytics/{summary,snapshots,heatmap,export}`, `phase: 'P15'`, and live Studio **Analytics & Reports** panel (`#analyticsPanel`).
 - Verified end-to-end via `/opt/homebrew/bin/bun install --frozen-lockfile --dry-run && /opt/homebrew/bin/bun run verify` (`131/131` tests green) plus stock Python `3.12` stdlib check (`22 ok, 1 skipped`).
+
+### Added — P16 (RTSP Redaction Fix, Phase-Gated RTSP Adapter & Multi-Camera Isolation)
+- Fixed `redactValue()` in `@uvi/utilities` to redact both `rtsp://` and `rtsps://` credentials including passwords containing `@`.
+- Hardened `POST /api/v1/analytics/snapshots` to return `404` on unknown `sessionId`.
+- Extended `@uvi/contracts` with `MultiCameraSlotStatus`, `MultiCameraStatusSnapshot`, and `validateRtspRegistration()`.
+- Added `sanitizeRtspEndpoint()`, `RtspCameraAdapter`, and `MultiCameraCoordinator` in `@uvi/camera-interfaces` (both phase-gated off by default; `crossCameraReIdEnabled: false`).
+- Exposed `redacted_endpoint` and `deleteCamera()` on `UviDatabase`, added `/api/v1/multi-camera/status`, `GET`/`DELETE /api/v1/cameras/:id`, gated session activation (`409`), bumped `phase: 'P16'`, and added live Studio **Multi-Camera & RTSP** panel (`#multiCameraPanel`).
+- Verified end-to-end via `/opt/homebrew/bin/bun install --frozen-lockfile --dry-run && /opt/homebrew/bin/bun run verify` (`136/136` tests green) plus stock Python `3.12` stdlib check (`22 ok, 1 skipped`).

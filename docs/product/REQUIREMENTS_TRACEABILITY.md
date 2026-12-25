@@ -1,12 +1,12 @@
 # Requirements Traceability Matrix — UVI
 
-- **Updated**: 2026-12-25 (P15)
+- **Updated**: 2026-12-25 (P16)
 - **Status values**: `SPECIFIED`, `DESIGNED_IN_FIGMA_PLUGIN`, `POC_TESTED`, `IMPLEMENTED`, `VERIFIED`, `BLOCKED`
 
 | Req ID | Priority | Phase | Design Reference (`figma-plugin`) | Code / POC | Verification / Evidence | Status |
 |---|---|---|---|---|---|---|
 | `CAM-001`..`CAM-004` | P0 | P04 | P01 `Camera Setup`, `Camera Test`, `Permission Dialog/Denied`, `Live Studio` | `packages/camera-interfaces/`, `apps/web/src/{index.html,studio.js,server.ts}` | `camera-adapters.test.ts` + `app.test.ts` (automated green; physical webcam browser check pending) | `VERIFIED` |
-| `CAM-005`..`CAM-006` | P1/P2 | P16 | P01 `Multi-Camera Grid & Focus (Phase-gated P16)` | Not started | Scheduled P16 | `DESIGNED_IN_FIGMA_PLUGIN` |
+| `CAM-005`..`CAM-006` | P1/P2 | P16 | P01 `Multi-Camera Grid & Focus (Phase-gated P16)` | `packages/camera-interfaces/src/{rtsp-adapter,multi-camera}.ts`, `apps/local-runtime/src/{db,server}.ts`, `apps/web/src/` | `rtsp-multi-camera.test.ts` + `server.test.ts` + `app.test.ts` (phase-gated RTSP redaction/licence, single-cam default gate, zero cross-camera re-ID; live FFmpeg RTSP decoder unattached) | `VERIFIED` |
 | `FRM-001`..`FRM-003` | P0 | P05 | P01 `Live Studio` (preview vs analysis FPS), P02 `Runtime Overview` | `packages/frame-pipeline/`, `packages/contracts/src/index.ts`, `apps/web/src/studio.js` | `pipeline.test.ts` + `contracts.test.ts` (`10,000`-frame stress green, monotonic `frameId`) | `VERIFIED` |
 | `DET-001` | P0 | P06 | P01 `Intelligence Modules`, `Human Detail`, `Object Detail` | `packages/model-interfaces/`, `engines/vision/uvi_vision/detector.py`, `apps/local-runtime/src/server.ts` | `model-interfaces.test.ts` + `test_detector.py` (8 `.venv` / 7+1 stdlib) + `/api/v1/detections/status` (`MODEL_UNAVAILABLE` until approved weights) | `VERIFIED` |
 | `DET-002` | P0 | P08 | P01 `Hands Detail` | `packages/hands-gestures/`, `engines/vision/uvi_vision/hands.py`, `apps/local-runtime/src/server.ts` | `hands-gestures.test.ts` + `test_hands.py` + `POST /api/v1/gestures/evaluate` (live `.task` weights pending approval) | `VERIFIED` |

@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Universal Visual Intelligence — Live Camera Studio (P15)</title>
+  <title>Universal Visual Intelligence — Live Camera Studio (P16)</title>
   <link rel="stylesheet" href="/styles.css" />
 </head>
 <body>
@@ -55,10 +55,10 @@
           <span>Analytics</span>
           <span class="nav-tag">P15</span>
         </a>
-        <span class="nav-item disabled">
+        <a href="#multiCameraPanel" class="nav-item">
           <span>Multi-Camera</span>
           <span class="nav-tag">P16</span>
-        </span>
+        </a>
       </nav>
     </div>
 
@@ -67,7 +67,7 @@
         <span id="sidebarRuntimeDot" class="dot"></span>
         <span id="sidebarRuntimeText">Checking local runtime…</span>
       </div>
-      <div>127.0.0.1 loopback · Zero cloud<br />UVI v0.1.0 · P15 Analytics &amp; Reports</div>
+      <div>127.0.0.1 loopback · Zero cloud<br />UVI v0.1.0 · P16 Multi-Camera &amp; RTSP</div>
     </div>
   </aside>
 
@@ -397,6 +397,22 @@
           </div>
           <ul id="analyticsBreakdownList" class="events-list">
             <li class="events-empty">No validated analytics data yet.</li>
+          </ul>
+        </section>
+
+        <section id="multiCameraPanel" class="card" aria-label="Multi-Camera and RTSP">
+          <div class="card-header">
+            <h2>Multi-Camera &amp; RTSP</h2>
+            <span id="multiCamStatusPill" class="pill pill-warning">Phase-Gated · Single Camera</span>
+          </div>
+          <p class="subtle">
+            Cross-camera identity re-ID is permanently disabled · RTSP credentials are never stored.
+          </p>
+          <div style="margin-top: 8px;">
+            <span id="rtspStatusPill" class="pill pill-idle">RTSP Gate: Disabled</span>
+          </div>
+          <ul id="multiCamSlotsList" class="events-list">
+            <li class="events-empty">No concurrent sessions active. Single-camera mode active by default.</li>
           </ul>
         </section>
 

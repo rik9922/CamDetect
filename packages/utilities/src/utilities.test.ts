@@ -11,6 +11,7 @@ describe('@uvi/utilities', () => {
         preview: 'data:image/png;base64,iVBORw0KGgo=',
         safe: 'ok',
         note: 'rtsp://user:pw@10.0.0.2/live',
+        secureNote: 'rtsps://admin:p@ssword@10.0.0.3:322/cam1',
       },
     }) as any;
 
@@ -19,6 +20,7 @@ describe('@uvi/utilities', () => {
     expect(out.nested.imageBase64).toBe('[REDACTED]');
     expect(out.nested.preview).toBe('[REDACTED_MEDIA_DATA_URL]');
     expect(out.nested.note).toBe('rtsp://[REDACTED]@10.0.0.2/live');
+    expect(out.nested.secureNote).toBe('rtsps://[REDACTED]@10.0.0.3:322/cam1');
     expect(out.nested.safe).toBe('ok');
   });
 

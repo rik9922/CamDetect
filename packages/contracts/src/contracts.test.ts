@@ -6,6 +6,7 @@ import {
   validateAutomationRuleCreate,
   validateFrameMetadata,
   validateHeatmapRequest,
+  validateRtspRegistration,
   validateGroundedCommentary,
   validateHandLandmarks,
   validateModelManifest,
@@ -280,5 +281,38 @@ describe('@uvi/contracts v1.0.0', () => {
     expect(validateHeatmapRequest({ rows: 64, points: [] }).ok).toBe(false);
     expect(validateHeatmapRequest({ points: [{ x: 1.5, y: 0.2 }] }).ok).toBe(false);
     expect(validateHeatmapRequest({ points: [], imageBase64: 'AAAA' }).ok).toBe(false);
+  });
+
+  test('validates RTSP registration URLs & explicit licence acknowledgement (CAM-005)', () => {
+    expect(
+      validateRtspRegistration({
+        endpoint: 'rtsp://user:pass@192.168.1.20:554/stream1',
+        licenseAcknowledged: true,
+      }).ok
+    ).toBe(true);
+    expect(
+      validateRtspRegistration({
+        endpoint: 'rtsps://192.168.1.20/stream1',
+        licenseAcknowledged: true,
+      }).ok
+    ).toBe(true);
+    expect(
+      validateRtspRegistration({
+        endpoint: 'http://192.168.1.20/video',
+        licenseAcknowledged: true,
+      }).ok
+    ).toBe(false);
+    expect(
+      validateRtspRegistration({
+        endpoint: 'rtsp://192.168.1.20/stream1',
+        licenseAcknowledged: false,
+      }).ok
+    ).toBe(false);
+    expect(
+      validateRtspRegistration({
+        endpoint: 'rtsp://192.168.1.20/stream1\r\nInjected',
+        licenseAcknowledged: true,
+      }).ok
+    ).toBe(false);
   });
 });

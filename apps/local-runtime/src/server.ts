@@ -11,6 +11,7 @@ import {
   type AutomationEventInput,
   type AutomationRuleSpec,
 } from '@uvi/automations-experiences';
+import { MultiCameraCoordinator, sanitizeRtspEndpoint } from '@uvi/camera-interfaces';
 import {
   CONTRACT_VERSION,
   isValidEventTransition,
@@ -19,6 +20,7 @@ import {
   validateHandLandmarks,
   validateHeatmapRequest,
   validatePoseKeypoints,
+  validateRtspRegistration,
   validateTemporaryTrack,
   validateWsEnvelope,
   validateZonePolygon,
@@ -110,6 +112,9 @@ export interface LocalRuntimeServerOptions {
   rateLimitMax?: number;
   workerSupervisor?: VisionWorkerSupervisor;
   aiCompanion?: LocalAiCompanion;
+  rtspEnabled?: boolean;
+  multiCameraEnabled?: boolean;
+  maxConcurrentCameras?: number;
 }
 
 export interface LocalRuntimeHandle {
@@ -145,6 +150,13 @@ export function createLocalRuntimeServer(opts: LocalRuntimeServerOptions = {}): 
   const aiCompanion = opts.aiCompanion ?? new LocalAiCompanion();
   const automationEngine = new SafeAutomationEngine();
   const experienceManager = new ExperienceManager();
+  const rtspEnabled = opts.rtspEnabled ?? process.env.UVI_ENABLE_RTSP === '1';
+  const multiCameraEnabled = opts.multiCameraEnabled ?? process.env.UVI_ENABLE_MULTI_CAMERA === '1';
+  const multiCamera = new MultiCameraCoordinator({
+    rtspEnabled,
+    multiCameraEnabled,
+    maxConcurrentCameras: opts.maxConcurrentCameras,
+  });
   const wsClients = new Set<{ send(data: string): void }>();
 
   const parseRuleRow = (r: AutomationRuleRow): AutomationRuleSpec => ({
@@ -256,7 +268,7 @@ export function createLocalRuntimeServer(opts: LocalRuntimeServerOptions = {}): 
     p95LatencyMs: number | null;
   } => ({
     contractVersion: CONTRACT_VERSION,
-    phase: 'P15',
+    phase: 'P16',
     activeProfile: db.getActiveProfile()?.id ?? 'balanced',
     overloaded: telemetry.overloaded,
     overloadReason: telemetry.overloadReason,
@@ -358,18 +370,24 @@ export function createLocalRuntimeServer(opts: LocalRuntimeServerOptions = {}): 
         return Response.json(
           {
             contractVersion: CONTRACT_VERSION,
-            phase: 'P15',
+            phase: 'P16',
             platform: process.platform,
             arch: process.arch,
             bunVersion: Bun.version,
             rawVideoSavedByDefault: false,
             cloudInferenceEnabled: false,
-            multiCameraEnabled: false,
+            multiCameraEnabled,
+            rtspEnabled,
+            crossCameraReIdEnabled: false,
             vlmConnected: false,
             visionWorker: worker ? worker.getStatus() : { running: false, healthy: false },
           },
           { headers: corsHeaders }
         );
+      }
+
+      if (req.method === 'GET' && url.pathname === '/api/v1/multi-camera/status') {
+        return Response.json(multiCamera.getSnapshot(), { headers: corsHeaders });
       }
 
       if (req.method === 'GET' && url.pathname === '/api/v1/cameras') {
@@ -396,25 +414,87 @@ export function createLocalRuntimeServer(opts: LocalRuntimeServerOptions = {}): 
         if (!VALID_ADAPTER_TYPES.has(adapterType as CameraAdapterType)) {
           return Response.json({ error: 'Invalid adapterType.' }, { status: 400, headers: corsHeaders });
         }
+        let redactedEndpoint: string | null = null;
         if (adapterType === 'rtsp') {
-          return Response.json(
-            { error: 'RTSP / network camera adapter is phase-gated (planned P16) and disabled in this build.' },
-            { status: 403, headers: corsHeaders }
-          );
+          if (!rtspEnabled) {
+            return Response.json(
+              {
+                error:
+                  'RTSP / network camera adapter is phase-gated (default disabled). Set UVI_ENABLE_RTSP=1 after codec/licence review.',
+              },
+              { status: 403, headers: corsHeaders }
+            );
+          }
+          const regCheck = validateRtspRegistration(body.data);
+          if (!regCheck.ok) {
+            return Response.json({ error: regCheck.errors.join('; ') }, { status: 400, headers: corsHeaders });
+          }
+          const sanitized = sanitizeRtspEndpoint(String(body.data.endpoint));
+          if (!sanitized.ok) {
+            return Response.json({ error: sanitized.error }, { status: 400, headers: corsHeaders });
+          }
+          redactedEndpoint = sanitized.redactedEndpoint;
         }
         const deviceKey =
-          typeof body.data.deviceKey === 'string' && body.data.deviceKey.trim()
-            ? body.data.deviceKey.trim().slice(0, 256)
-            : null;
+          adapterType === 'rtsp'
+            ? null
+            : typeof body.data.deviceKey === 'string' && body.data.deviceKey.trim()
+              ? body.data.deviceKey.trim().slice(0, 256)
+              : null;
         const camera = db.upsertCamera({
           id,
           name,
           adapterType: adapterType as CameraAdapterType,
           deviceKey,
+          redactedEndpoint,
           isEnabled: typeof body.data.isEnabled === 'boolean' ? body.data.isEnabled : true,
         });
-        db.recordAudit(correlationId, 'camera.upserted', { cameraId: camera.id, adapterType: camera.adapter_type });
+        db.recordAudit(correlationId, 'camera.upserted', {
+          cameraId: camera.id,
+          adapterType: camera.adapter_type,
+          redactedEndpoint: camera.redacted_endpoint,
+        });
+        if (adapterType === 'rtsp') {
+          return Response.json(
+            {
+              camera,
+              credentialStored: false,
+              licenseAcknowledged: true,
+              ingestStatus: 'PHASE_GATED_NO_ACTIVE_DECODER',
+            },
+            { status: 201, headers: corsHeaders }
+          );
+        }
         return Response.json({ camera }, { status: 201, headers: corsHeaders });
+      }
+
+      const cameraIdMatch = url.pathname.match(/^\/api\/v1\/cameras\/([^/]+)$/);
+      if (cameraIdMatch && (req.method === 'GET' || req.method === 'DELETE')) {
+        const camId = safeDecodeParam(cameraIdMatch[1]!);
+        if (camId === null) {
+          return Response.json({ error: 'Malformed URL parameter encoding.' }, { status: 400, headers: corsHeaders });
+        }
+        if (req.method === 'GET') {
+          const cam = db.getCamera(camId);
+          if (!cam) {
+            return Response.json({ error: `Camera "${camId}" not found.` }, { status: 404, headers: corsHeaders });
+          }
+          return Response.json({ camera: cam }, { headers: corsHeaders });
+        }
+        const deny = requireAuth();
+        if (deny) return deny;
+        if (camId === 'replay-synthetic') {
+          return Response.json(
+            { error: 'Built-in synthetic replay source cannot be deleted.' },
+            { status: 409, headers: corsHeaders }
+          );
+        }
+        const deleted = db.deleteCamera(camId);
+        if (!deleted) {
+          return Response.json({ error: `Camera "${camId}" not found.` }, { status: 404, headers: corsHeaders });
+        }
+        db.recordAudit(correlationId, 'camera.deleted', { cameraId: camId });
+        return Response.json({ deleted: true, cameraId: camId }, { headers: corsHeaders });
       }
 
       if (req.method === 'GET' && url.pathname === '/api/v1/sessions') {
@@ -433,7 +513,8 @@ export function createLocalRuntimeServer(opts: LocalRuntimeServerOptions = {}): 
           typeof body.data.sourceId === 'string' && body.data.sourceId.trim()
             ? body.data.sourceId.trim()
             : 'replay-synthetic';
-        if (!db.getCamera(sourceId)) {
+        const cam = db.getCamera(sourceId);
+        if (!cam) {
           return Response.json(
             { error: `Unknown camera sourceId "${sourceId}". Register the camera source first.` },
             { status: 404, headers: corsHeaders }
@@ -444,6 +525,14 @@ export function createLocalRuntimeServer(opts: LocalRuntimeServerOptions = {}): 
           width: typeof body.data.width === 'number' && Number.isFinite(body.data.width) ? body.data.width : undefined,
           height: typeof body.data.height === 'number' && Number.isFinite(body.data.height) ? body.data.height : undefined,
           fps: typeof body.data.fps === 'number' && Number.isFinite(body.data.fps) ? body.data.fps : undefined,
+        });
+        multiCamera.registerSession({
+          sessionId: session.id,
+          sourceId: session.source_id,
+          adapterType: cam.adapter_type,
+          state: 'IDLE',
+          isSimulatedReplay: cam.adapter_type === 'replay',
+          startedAtUtc: session.started_at_utc,
         });
         db.recordAudit(correlationId, 'session.created', { sessionId: session.id, sourceId });
         broadcast('camera.state', correlationId, { sessionId: session.id, sourceId: session.source_id, state: session.state });
@@ -467,6 +556,16 @@ export function createLocalRuntimeServer(opts: LocalRuntimeServerOptions = {}): 
         if (!VALID_CAMERA_STATES.has(nextState as CameraSessionState)) {
           return Response.json({ error: `Invalid camera session state "${nextState}".` }, { status: 400, headers: corsHeaders });
         }
+        const existingSess = db.getSession(sessionId);
+        if (!existingSess) {
+          return Response.json({ error: `Session "${sessionId}" not found.` }, { status: 404, headers: corsHeaders });
+        }
+        if (nextState === 'LIVE' || nextState === 'REQUESTING_PERMISSION' || nextState === 'OVERLOADED') {
+          const gateCheck = multiCamera.canActivate(existingSess.source_id);
+          if (!gateCheck.ok) {
+            return Response.json({ error: gateCheck.error, code: gateCheck.code }, { status: 409, headers: corsHeaders });
+          }
+        }
         const updated = db.updateSessionState(sessionId, {
           state: nextState as CameraSessionState,
           width: typeof body.data.width === 'number' && Number.isFinite(body.data.width) ? body.data.width : undefined,
@@ -477,6 +576,7 @@ export function createLocalRuntimeServer(opts: LocalRuntimeServerOptions = {}): 
         if (!updated) {
           return Response.json({ error: `Session "${sessionId}" not found.` }, { status: 404, headers: corsHeaders });
         }
+        multiCamera.updateSessionState(updated.id, updated.state as CameraSessionState);
         db.recordAudit(correlationId, 'session.state_updated', {
           sessionId: updated.id,
           state: updated.state,
@@ -500,6 +600,7 @@ export function createLocalRuntimeServer(opts: LocalRuntimeServerOptions = {}): 
         eventEngine.expireAllActive();
         const expiredEvents = db.expireOpenEvents();
         const stoppedExperiences = experienceManager.stopAll();
+        multiCamera.stopAll();
         automationEngine.reset();
         resetTelemetry();
         db.recordAudit(correlationId, 'session.stop_all', { stoppedCount: stopped, expiredEvents, stoppedExperiences });
@@ -727,7 +828,7 @@ export function createLocalRuntimeServer(opts: LocalRuntimeServerOptions = {}): 
         return Response.json(
           {
             contractVersion: CONTRACT_VERSION,
-            phase: 'P15',
+            phase: 'P16',
             status: approvedReady > 0 ? 'READY' : 'MODEL_UNAVAILABLE',
             modelLoaded: approvedReady > 0,
             approvedModelsCount: approvedReady,
@@ -1610,6 +1711,9 @@ export function createLocalRuntimeServer(opts: LocalRuntimeServerOptions = {}): 
           return Response.json({ error: `Camera source "${sourceId}" not found.` }, { status: 404, headers: corsHeaders });
         }
         const sessionId = typeof body.data.sessionId === 'string' && body.data.sessionId.trim() ? body.data.sessionId.trim() : undefined;
+        if (sessionId && !db.getSession(sessionId)) {
+          return Response.json({ error: `Session "${sessionId}" not found.` }, { status: 404, headers: corsHeaders });
+        }
         const bucketMinutes = typeof body.data.bucketMinutes === 'number' ? body.data.bucketMinutes : 60;
         const report = buildAnalyticsSummary(sourceId, sessionId, bucketMinutes);
         const snapshot = db.saveAnalyticsSnapshot({
@@ -1676,6 +1780,7 @@ export function createLocalRuntimeServer(opts: LocalRuntimeServerOptions = {}): 
         const res = db.wipeAllLocalData(correlationId);
         eventEngine.reset();
         experienceManager.stopAll();
+        multiCamera.stopAll();
         automationEngine.reset();
         return Response.json({ wiped: true, ...res }, { headers: corsHeaders });
       }
@@ -1772,7 +1877,7 @@ export function createLocalRuntimeServer(opts: LocalRuntimeServerOptions = {}): 
     },
   });
 
-  logger.info('Local runtime listening', { host: cfg.host, port: server.port, phase: 'P15' });
+  logger.info('Local runtime listening', { host: cfg.host, port: server.port, phase: 'P16' });
 
   return {
     server,

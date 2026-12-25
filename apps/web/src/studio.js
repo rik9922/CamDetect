@@ -12,6 +12,7 @@
   const AUTOMATIONS_URL = 'http://127.0.0.1:4310/api/v1/automations';
   const AUTOMATION_EXECUTIONS_URL = 'http://127.0.0.1:4310/api/v1/automations/executions';
   const ANALYTICS_SUMMARY_URL = 'http://127.0.0.1:4310/api/v1/analytics/summary';
+  const MULTI_CAMERA_STATUS_URL = 'http://127.0.0.1:4310/api/v1/multi-camera/status';
   const SVG_NS = 'http://www.w3.org/2000/svg';
   const PROHIBITED_LABELS = new Set([
     'identity', 'face_id', 'person_name', 'emotion', 'mood', 'smiling', 'happy',
@@ -109,6 +110,9 @@
     analyticsCategories: document.getElementById('analyticsCategories'),
     analyticsZones: document.getElementById('analyticsZones'),
     analyticsBreakdownList: document.getElementById('analyticsBreakdownList'),
+    multiCamStatusPill: document.getElementById('multiCamStatusPill'),
+    rtspStatusPill: document.getElementById('rtspStatusPill'),
+    multiCamSlotsList: document.getElementById('multiCamSlotsList'),
   };
 
   const ctx = els.canvas.getContext('2d', { willReadFrequently: false });
@@ -1278,6 +1282,42 @@
     }
   }
 
+  async function refreshMultiCamera() {
+    if (!els.multiCamStatusPill || !els.rtspStatusPill || !els.multiCamSlotsList) return;
+    try {
+      const res = await fetch(MULTI_CAMERA_STATUS_URL, { cache: 'no-store' });
+      if (!res.ok) return;
+      const snap = await res.json();
+      els.multiCamStatusPill.textContent = snap.multiCameraEnabled
+        ? `Multi-Camera On (max ${snap.maxConcurrentCameras})`
+        : 'Phase-Gated · Single Camera';
+      els.multiCamStatusPill.className = snap.multiCameraEnabled ? 'pill pill-privacy' : 'pill pill-warning';
+      els.rtspStatusPill.textContent = snap.rtspEnabled ? 'RTSP Gate: Enabled (No Decoder)' : 'RTSP Gate: Disabled';
+      els.rtspStatusPill.className = snap.rtspEnabled ? 'pill pill-warning' : 'pill pill-idle';
+
+      const slots = Array.isArray(snap.slots) ? snap.slots : [];
+      els.multiCamSlotsList.textContent = '';
+      if (slots.length === 0) {
+        const li = document.createElement('li');
+        li.className = 'events-empty';
+        li.textContent = 'No concurrent sessions active. Single-camera mode active by default.';
+        els.multiCamSlotsList.appendChild(li);
+        return;
+      }
+      for (const s of slots) {
+        const li = document.createElement('li');
+        li.className = 'event-evidence-item';
+        const row = document.createElement('div');
+        row.className = 'event-row-meta';
+        row.textContent = `${s.sourceId} · ${s.adapterType} · ${s.state} · isolated (no re-ID)`;
+        li.appendChild(row);
+        els.multiCamSlotsList.appendChild(li);
+      }
+    } catch {
+      // preserve honest offline default
+    }
+  }
+
   async function pollRuntimeHealth() {
     try {
       const res = await fetch(RUNTIME_HEALTH_URL, { cache: 'no-store' });
@@ -1332,6 +1372,7 @@
     await refreshEvents();
     await refreshExperiencesAndAutomations();
     await refreshAnalytics();
+    await refreshMultiCamera();
 
     if (els.aiStatusPill) {
       try {

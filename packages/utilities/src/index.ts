@@ -17,7 +17,7 @@ export function redactValue(value: unknown, key?: string): unknown {
     if (value.startsWith('data:image/') || value.startsWith('data:video/')) {
       return '[REDACTED_MEDIA_DATA_URL]';
     }
-    return value.replace(/(rtsp:\/\/)[^/@\s]+@/gi, '$1[REDACTED]@');
+    return value.replace(/(rtsps?:\/\/)[^/?#\s]+@/gi, '$1[REDACTED]@');
   }
   if (Array.isArray(value)) {
     return value.map((item) => redactValue(item));
