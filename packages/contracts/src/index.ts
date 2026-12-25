@@ -1,0 +1,353 @@
+export const CONTRACT_VERSION = '1.0.0' as const;
+
+export type CameraAdapterType = 'browser' | 'usb' | 'rtsp' | 'replay';
+
+export type CameraSessionState =
+  | 'IDLE'
+  | 'REQUESTING_PERMISSION'
+  | 'LIVE'
+  | 'STOPPED'
+  | 'PERMISSION_DENIED'
+  | 'DEVICE_LOST'
+  | 'OVERLOADED'
+  | 'ERROR';
+
+export interface CameraSource {
+  id: string;
+  name: string;
+  adapterType: CameraAdapterType;
+  enabled: boolean;
+  isSimulatedReplay: boolean;
+}
+
+export interface CameraSession {
+  sessionId: string;
+  sourceId: string;
+  state: CameraSessionState;
+  width: number;
+  height: number;
+  fps: number | null;
+  startedAtUtc: string;
+  endedAtUtc?: string;
+}
+
+export interface FrameMetadata {
+  sessionId: string;
+  sourceId: string;
+  frameId: number;
+  width: number;
+  height: number;
+  capturedAtUtc: string;
+  monotonicMs: number;
+}
+
+export interface BoundingBoxNorm {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+export interface Detection {
+  classLabel: string;
+  box: BoundingBoxNorm;
+  confidence: number;
+  task: string;
+}
+
+export interface HandLandmarkPoint {
+  x: number;
+  y: number;
+  z: number;
+}
+
+export interface HandLandmarks {
+  handedness: 'Left' | 'Right' | 'Unknown';
+  landmarks: HandLandmarkPoint[]; // 21 points
+  fingerCount?: number;
+}
+
+export interface PoseKeypoint {
+  name: string;
+  x: number;
+  y: number;
+  visibility: number;
+}
+
+export interface PoseKeypoints {
+  keypoints: PoseKeypoint[];
+  observablePosture?: 'sitting-like' | 'standing-like' | 'moving' | 'unknown';
+}
+
+export interface TemporaryTrack {
+  trackId: string;
+  sessionId: string;
+  tempLabel: string; // e.g. "Person 01"
+  entityClass: string;
+  firstFrameId: number;
+  lastFrameId: number;
+  expiresOnSessionEnd: true;
+}
+
+export type EventLifecycleState =
+  | 'DETECTED'
+  | 'OBSERVING'
+  | 'CONFIRMED'
+  | 'EXPIRED'
+  | 'RESOLVED'
+  | 'DISMISSED';
+
+export interface VisualObservation {
+  id: string;
+  sessionId: string;
+  moduleId: string;
+  frameId: number;
+  observationType: string;
+  confidence?: number;
+  observedAtUtc: string;
+  trackId?: string;
+}
+
+export interface EvidenceReference {
+  eventId: string;
+  sessionId: string;
+  frameIdStart: number;
+  frameIdEnd: number;
+  moduleId: string;
+  modelVersion: string;
+  capturedAtUtc: string;
+}
+
+export interface ConfirmedEvent {
+  id: string;
+  sessionId: string;
+  sourceId: string;
+  eventType: string;
+  category: string;
+  lifecycleState: EventLifecycleState;
+  summary: string;
+  startedAtUtc: string;
+  confirmedAtUtc?: string;
+  endedAtUtc?: string;
+  evidence: EvidenceReference[];
+  contractVersion: typeof CONTRACT_VERSION;
+}
+
+export interface GroundedCommentary {
+  isAiInterpretation: true;
+  abstained: boolean;
+  observedFacts: string[];
+  evidenceRefs: string[];
+  uncertainty: string;
+  modelId: string;
+  generatedAtUtc: string;
+}
+
+export type ModelLifecycleState =
+  | 'AVAILABLE'
+  | 'DOWNLOADING'
+  | 'VERIFYING'
+  | 'INSTALLED'
+  | 'LOADING'
+  | 'READY'
+  | 'FAILED'
+  | 'DISABLED'
+  | 'REMOVED';
+
+export interface ModelManifest {
+  id: string;
+  name: string;
+  version: string;
+  task: string;
+  publisher: string;
+  sourceUrl: string;
+  expectedSha256: string;
+  sizeBytes: number;
+  runtime: string;
+  codeLicense: string;
+  weightLicense: string;
+  approvalStatus: 'PROPOSED' | 'UNDER_EVALUATION' | 'APPROVED' | 'REJECTED';
+  lifecycleState: ModelLifecycleState;
+}
+
+export interface RuntimeHealth {
+  bindAddress: '127.0.0.1';
+  gatewayReady: boolean;
+  visionWorkerHealthy: boolean;
+  activeSessions: number;
+  queueDepth: number;
+  droppedFrames: number;
+  previewFps: number | null;
+  analysisFps: number | null;
+  rawVideoStored: false;
+  checkedAtUtc: string;
+}
+
+export const SAFE_LOCAL_AUTOMATION_ACTIONS = [
+  'VISUAL_HIGHLIGHT',
+  'LOCAL_CHIME',
+  'DESKTOP_NOTIFICATION',
+  'LOG_ENTRY',
+  'FLAG_FOR_REVIEW',
+] as const;
+
+export type LocalAutomationActionType = (typeof SAFE_LOCAL_AUTOMATION_ACTIONS)[number];
+
+export interface AutomationRule {
+  id: string;
+  name: string;
+  triggerEventType: string;
+  conditions: Array<{ field: string; op: 'eq' | 'gte' | 'lte' | 'in'; value: string | number | string[] }>;
+  actionType: LocalAutomationActionType;
+  cooldownMs: number;
+  enabled: boolean;
+}
+
+export interface WsEnvelope<T = unknown> {
+  contractVersion: string;
+  type: string;
+  correlationId: string;
+  sentAtUtc: string;
+  payload: T;
+}
+
+export interface ValidationResult {
+  ok: boolean;
+  errors: string[];
+}
+
+const FORBIDDEN_WS_KEYS = new Set([
+  'framebytes',
+  'imagebase64',
+  'rawframe',
+  'videoblob',
+  'dataurl',
+  'pixelbuffer',
+]);
+
+const FORBIDDEN_TRACK_KEYS = new Set([
+  'faceembedding',
+  'biometricvector',
+  'identityname',
+  'personname',
+  'personemail',
+  'emotion',
+  'mood',
+  'age',
+  'gender',
+  'ethnicity',
+  'intent',
+]);
+
+const EVENT_TRANSITIONS: Record<EventLifecycleState, ReadonlySet<EventLifecycleState>> = {
+  DETECTED: new Set(['OBSERVING', 'EXPIRED']),
+  OBSERVING: new Set(['CONFIRMED', 'EXPIRED']),
+  CONFIRMED: new Set(['RESOLVED', 'EXPIRED', 'DISMISSED']),
+  EXPIRED: new Set([]),
+  RESOLVED: new Set([]),
+  DISMISSED: new Set([]),
+};
+
+export function isValidEventTransition(from: EventLifecycleState, to: EventLifecycleState): boolean {
+  return EVENT_TRANSITIONS[from]?.has(to) ?? false;
+}
+
+function scanForbiddenWsValues(value: unknown, errors: string[], path = 'payload'): void {
+  if (typeof value === 'string') {
+    if (value.startsWith('data:image/') || value.startsWith('data:video/')) {
+      errors.push(`${path}: embedded media data URL is forbidden in WebSocket event messages (FRM-004)`);
+    }
+    return;
+  }
+  if (Array.isArray(value)) {
+    value.forEach((item, idx) => scanForbiddenWsValues(item, errors, `${path}[${idx}]`));
+    return;
+  }
+  if (value && typeof value === 'object') {
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      if (FORBIDDEN_WS_KEYS.has(k.toLowerCase())) {
+        errors.push(`${path}.${k}: raw frame/image field is forbidden in WebSocket JSON messages (FRM-004)`);
+      }
+      scanForbiddenWsValues(v, errors, `${path}.${k}`);
+    }
+  }
+}
+
+export function validateWsEnvelope(input: unknown): ValidationResult {
+  const errors: string[] = [];
+  if (!input || typeof input !== 'object') return { ok: false, errors: ['Envelope must be an object'] };
+  const env = input as Record<string, unknown>;
+  if (typeof env.contractVersion !== 'string' || !/^\d+\.\d+\.\d+$/.test(env.contractVersion)) {
+    errors.push('contractVersion must be a SemVer string');
+  }
+  if (typeof env.type !== 'string' || env.type.trim().length === 0) errors.push('type is required');
+  if (typeof env.correlationId !== 'string' || env.correlationId.trim().length === 0) {
+    errors.push('correlationId is required');
+  }
+  if (typeof env.sentAtUtc !== 'string' || Number.isNaN(Date.parse(env.sentAtUtc))) {
+    errors.push('sentAtUtc must be a valid ISO timestamp');
+  }
+  scanForbiddenWsValues(env.payload, errors, 'payload');
+  return { ok: errors.length === 0, errors };
+}
+
+export function validateTemporaryTrack(input: unknown): ValidationResult {
+  const errors: string[] = [];
+  if (!input || typeof input !== 'object') return { ok: false, errors: ['Track must be an object'] };
+  const obj = input as Record<string, unknown>;
+  for (const k of Object.keys(obj)) {
+    if (FORBIDDEN_TRACK_KEYS.has(k.toLowerCase())) {
+      errors.push(`Forbidden biometric/identity/hidden-state field "${k}" on TemporaryTrack`);
+    }
+  }
+  if (obj.expiresOnSessionEnd !== true) errors.push('expiresOnSessionEnd must be true');
+  if (typeof obj.tempLabel !== 'string' || !/^[A-Za-z]+\s+\d{2,}$/.test(obj.tempLabel)) {
+    errors.push('tempLabel must be an anonymous label like "Person 01"');
+  }
+  return { ok: errors.length === 0, errors };
+}
+
+export function validateModelManifest(input: unknown): ValidationResult {
+  const errors: string[] = [];
+  if (!input || typeof input !== 'object') return { ok: false, errors: ['Manifest must be an object'] };
+  const m = input as Record<string, unknown>;
+  if (typeof m.expectedSha256 !== 'string' || !/^[a-f0-9]{64}$/i.test(m.expectedSha256)) {
+    errors.push('expectedSha256 must be a 64-character hex SHA-256 digest');
+  }
+  if (typeof m.codeLicense !== 'string' || m.codeLicense.trim().length === 0) {
+    errors.push('codeLicense is required separately from weightLicense');
+  }
+  if (typeof m.weightLicense !== 'string' || m.weightLicense.trim().length === 0) {
+    errors.push('weightLicense is required separately from codeLicense');
+  }
+  return { ok: errors.length === 0, errors };
+}
+
+export function validateAutomationRule(input: unknown): ValidationResult {
+  const errors: string[] = [];
+  if (!input || typeof input !== 'object') return { ok: false, errors: ['Rule must be an object'] };
+  const r = input as Record<string, unknown>;
+  if (!(SAFE_LOCAL_AUTOMATION_ACTIONS as readonly string[]).includes(String(r.actionType))) {
+    errors.push(`Disallowed actionType "${String(r.actionType)}"; only safe local actions are permitted`);
+  }
+  if (typeof r.cooldownMs !== 'number' || r.cooldownMs < 250) {
+    errors.push('cooldownMs must be >= 250ms to prevent rapid trigger loops');
+  }
+  return { ok: errors.length === 0, errors };
+}
+
+export function validateGroundedCommentary(input: unknown): ValidationResult {
+  const errors: string[] = [];
+  if (!input || typeof input !== 'object') return { ok: false, errors: ['Commentary must be an object'] };
+  const c = input as Record<string, unknown>;
+  if (c.isAiInterpretation !== true) errors.push('isAiInterpretation must be true');
+  if (typeof c.uncertainty !== 'string' || c.uncertainty.trim().length === 0) {
+    errors.push('uncertainty statement is required');
+  }
+  if (!Array.isArray(c.observedFacts)) errors.push('observedFacts must be an array');
+  if (!Array.isArray(c.evidenceRefs)) errors.push('evidenceRefs must be an array');
+  if (c.abstained === false && Array.isArray(c.evidenceRefs) && c.evidenceRefs.length === 0) {
+    errors.push('Non-abstained commentary must cite at least one evidence reference');
+  }
+  return { ok: errors.length === 0, errors };
+}

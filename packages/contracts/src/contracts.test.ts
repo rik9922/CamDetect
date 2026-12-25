@@ -1,0 +1,126 @@
+import { describe, expect, test } from 'bun:test';
+import {
+  CONTRACT_VERSION,
+  isValidEventTransition,
+  validateAutomationRule,
+  validateGroundedCommentary,
+  validateModelManifest,
+  validateTemporaryTrack,
+  validateWsEnvelope,
+} from './index';
+
+describe('@uvi/contracts v1.0.0', () => {
+  test('allows clean metadata WS envelope and rejects embedded frames/images (FRM-004)', () => {
+    expect(
+      validateWsEnvelope({
+        contractVersion: CONTRACT_VERSION,
+        type: 'event.updated',
+        correlationId: 'corr-1',
+        sentAtUtc: new Date().toISOString(),
+        payload: { eventId: 'evt-1', frameId: 42 },
+      }).ok
+    ).toBe(true);
+
+    const withKey = validateWsEnvelope({
+      contractVersion: CONTRACT_VERSION,
+      type: 'event.updated',
+      correlationId: 'corr-2',
+      sentAtUtc: new Date().toISOString(),
+      payload: { nested: { imageBase64: 'AAAA' } },
+    });
+    expect(withKey.ok).toBe(false);
+
+    const withDataUrl = validateWsEnvelope({
+      contractVersion: CONTRACT_VERSION,
+      type: 'event.updated',
+      correlationId: 'corr-3',
+      sentAtUtc: new Date().toISOString(),
+      payload: { url: 'data:image/png;base64,iVBORw0KGgo=' },
+    });
+    expect(withDataUrl.ok).toBe(false);
+  });
+
+  test('enforces strict event lifecycle transitions (EVT-001)', () => {
+    expect(isValidEventTransition('DETECTED', 'OBSERVING')).toBe(true);
+    expect(isValidEventTransition('DETECTED', 'CONFIRMED')).toBe(false); // must pass OBSERVING
+    expect(isValidEventTransition('OBSERVING', 'CONFIRMED')).toBe(true);
+    expect(isValidEventTransition('CONFIRMED', 'RESOLVED')).toBe(true);
+    expect(isValidEventTransition('EXPIRED', 'CONFIRMED')).toBe(false);
+  });
+
+  test('enforces anonymous session-scoped TemporaryTrack (TRK-001)', () => {
+    expect(
+      validateTemporaryTrack({
+        trackId: 't-1',
+        sessionId: 's-1',
+        tempLabel: 'Person 01',
+        entityClass: 'person',
+        firstFrameId: 1,
+        lastFrameId: 10,
+        expiresOnSessionEnd: true,
+      }).ok
+    ).toBe(true);
+
+    expect(
+      validateTemporaryTrack({
+        tempLabel: 'Person 01',
+        expiresOnSessionEnd: true,
+        faceEmbedding: [0.1, 0.2],
+      }).ok
+    ).toBe(false);
+
+    expect(
+      validateTemporaryTrack({
+        tempLabel: 'Ritik',
+        expiresOnSessionEnd: true,
+      }).ok
+    ).toBe(false);
+  });
+
+  test('requires valid SHA-256 and separate code/weight licences in ModelManifest (SEC-004)', () => {
+    expect(
+      validateModelManifest({
+        expectedSha256: 'a'.repeat(64),
+        codeLicense: 'Apache-2.0',
+        weightLicense: 'Apache-2.0',
+      }).ok
+    ).toBe(true);
+
+    expect(
+      validateModelManifest({
+        expectedSha256: 'not-a-hash',
+        codeLicense: 'Apache-2.0',
+        weightLicense: '',
+      }).ok
+    ).toBe(false);
+  });
+
+  test('restricts automation actions to safe local allowlist (AUT-001)', () => {
+    expect(validateAutomationRule({ actionType: 'VISUAL_HIGHLIGHT', cooldownMs: 1000 }).ok).toBe(true);
+    expect(validateAutomationRule({ actionType: 'SHELL_EXEC', cooldownMs: 1000 }).ok).toBe(false);
+    expect(validateAutomationRule({ actionType: 'HTTP_WEBHOOK', cooldownMs: 1000 }).ok).toBe(false);
+    expect(validateAutomationRule({ actionType: 'LOCAL_CHIME', cooldownMs: 50 }).ok).toBe(false);
+  });
+
+  test('enforces grounded AI commentary structure & uncertainty (AI-002)', () => {
+    expect(
+      validateGroundedCommentary({
+        isAiInterpretation: true,
+        abstained: false,
+        observedFacts: ['One anonymous track (Person 01) visible.'],
+        evidenceRefs: ['evt-1024'],
+        uncertainty: 'Identity and intent cannot be inferred.',
+      }).ok
+    ).toBe(true);
+
+    expect(
+      validateGroundedCommentary({
+        isAiInterpretation: true,
+        abstained: false,
+        observedFacts: ['Something happened'],
+        evidenceRefs: [],
+        uncertainty: 'Unknown',
+      }).ok
+    ).toBe(false);
+  });
+});
