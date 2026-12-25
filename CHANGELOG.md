@@ -23,3 +23,9 @@ All notable changes to Universal Visual Intelligence (UVI) are documented here.
 - Created `docs/architecture/{SYSTEM_ARCHITECTURE,DATA_FLOWS,DATABASE_SCHEMA,CONTRACTS}.md`, `docs/adr/README.md` + `ADR-001`..`ADR-013`.
 - Built and tested versioned `@uvi/contracts` (`packages/contracts/src/index.ts`, `contracts.test.ts`) enforcing `FRM-004`, `EVT-001`, `TRK-001`, `SEC-004`, `AUT-001`, and `AI-002`.
 - Created `docs/product/UX_BLUEPRINT.md`, `docs/licensing/THIRD_PARTY_NOTICES.md`, `docs/testing/{TEST_STRATEGY,PERFORMANCE_BASELINE}.md`, `docs/operations/{INSTALLATION,TROUBLESHOOTING,UPDATING,BACKUP_AND_DELETE}.md`, and `docs/phases/P01_REPORT.md`.
+
+### Added — P02 (Repository & Engineering Foundation)
+- Fixed P01 documentation evidence & traceability gaps (`REQUIREMENTS_TRACEABILITY.md`, `P01_REPORT.md`, `IMPLEMENTATION_STATUS.md`).
+- Set up Bun monorepo workspace (`package.json`, `bun.lock`, `tsconfig.base.json`, `LICENSE`, `CONTRIBUTING.md`, `models/manifests/README.md`, `scripts/lint.ts`).
+- Added `@uvi/utilities` (redacted JSON logger, fail-fast loopback config loader, origin allowlist), `@uvi/local-runtime` (minimal `127.0.0.1` health & capabilities gateway), `@uvi/web` (honest light-first status shell), `engines/vision` (Python 3.12 capability module), and `.github/workflows/ci.yml`.
+- Verified end-to-end via `/opt/homebrew/bin/bun run verify` (`31/31` tests passing, strict `tsc --noEmit` passing across 4 packages/apps, lint PASS).

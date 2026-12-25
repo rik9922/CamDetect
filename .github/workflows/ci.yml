@@ -1,0 +1,42 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.5"
+
+      - name: Setup Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install workspace devDependencies
+        run: bun install --frozen-lockfile
+
+      - name: Lint & privacy/link checks
+        run: bun run lint
+
+      - name: TypeScript strict typecheck
+        run: bun run typecheck
+
+      - name: TypeScript tests (contracts, utilities, runtime, web, POC A)
+        run: bun run test:ts
+
+      - name: Python vision engine tests
+        run: python3 -m unittest discover -s engines/vision/tests -p "test_*.py" -v
+
+      - name: Figma plugin build & mock-Figma suite
+        run: cd figma-plugin && bun run build && bun test

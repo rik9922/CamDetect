@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Universal Visual Intelligence — Studio Shell (P02)</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <aside>
+    <div>
+      <h1>UVI Studio</h1>
+      <p>Local Visual Intelligence · P02 Shell</p>
+      <nav aria-label="Primary">
+        <div class="active">Overview (Health Shell)</div>
+        <div class="disabled">Live Studio (Planned P04)</div>
+        <div class="disabled">Cameras (Planned P04)</div>
+        <div class="disabled">Modules (Planned P06–P11)</div>
+        <div class="disabled">Events &amp; Timeline (Planned P12)</div>
+        <div class="disabled">AI Companion (Planned P13)</div>
+        <div class="disabled">Multi-Camera (Phase-gated P16)</div>
+      </nav>
+    </div>
+    <p>127.0.0.1 loopback · Zero cloud<br />UVI v0.1.0 (P02 foundation)</p>
+  </aside>
+  <main>
+    <header>
+      <strong>Overview — Runtime Status Shell</strong>
+      <div style="display:flex;gap:10px;align-items:center;">
+        <span class="pill">Raw Video Not Saved by Default</span>
+        <span id="runtimePill" class="pill offline">Runtime Offline</span>
+      </div>
+    </header>
+    <section class="content">
+      <div class="card">
+        <h2>Honest Runtime Health (No Fake Metrics)</h2>
+        <p id="statusDetail">Checking local loopback gateway at <code>http://127.0.0.1:4310/api/v1/health</code>…</p>
+        <div class="grid" id="capabilitiesGrid">
+          <div class="tile"><strong>Camera Studio</strong><span>Disabled — scheduled P04</span></div>
+          <div class="tile"><strong>Vision Worker</strong><span>Not running — scheduled P06</span></div>
+          <div class="tile"><strong>Local AI Companion</strong><span>Optional — scheduled P13</span></div>
+          <div class="tile"><strong>Multi-Camera / RTSP</strong><span>Phase-gated — scheduled P16</span></div>
+        </div>
+      </div>
+      <div class="card">
+        <h2>Privacy &amp; Product Guarantees</h2>
+        <p>No facial identity recognition, no emotion or intent inference, no silent camera activation, no raw video saved by default, and no paid cloud APIs.</p>
+      </div>
+    </section>
+  </main>
+  <script>
+    (async () => {
+      const pill = document.getElementById('runtimePill');
+      const detail = document.getElementById('statusDetail');
+      try {
+        const res = await fetch('http://127.0.0.1:4310/api/v1/health');
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const h = await res.json();
+        pill.className = 'pill';
+        pill.textContent = 'Gateway Ready · Loopback';
+        detail.textContent = 'Contract v' + h.contractVersion + ' · bind ' + h.bindAddress + ' · vision worker healthy: ' + h.visionWorkerHealthy + ' · rawVideoStored: ' + h.rawVideoStored;
+      } catch (err) {
+        pill.className = 'pill offline';
+        pill.textContent = 'Runtime Offline';
+        detail.textContent = 'Local runtime is not running at http://127.0.0.1:4310. Start it with: bun run start:runtime';
+      }
+    })();
+  </script>
+</body>
+</html>

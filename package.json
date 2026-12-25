@@ -1,0 +1,29 @@
+{
+  "name": "camdetect-uvi",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Universal Visual Intelligence (UVI) — local-first, privacy-preserving visual intelligence studio.",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "typecheck": "bun --bun x tsc -p packages/contracts/tsconfig.json --noEmit && bun --bun x tsc -p packages/utilities/tsconfig.json --noEmit && bun --bun x tsc -p apps/local-runtime/tsconfig.json --noEmit && bun --bun x tsc -p apps/web/tsconfig.json --noEmit",
+    "lint": "bun run scripts/lint.ts",
+    "test:ts": "bun test packages/ apps/ poc/poc-a-camera/",
+    "test:py": "sh -c 'if [ -x .venv/bin/python ]; then .venv/bin/python -m unittest discover -s engines/vision/tests -p \"test_*.py\" -v; else python3 -m unittest discover -s engines/vision/tests -p \"test_*.py\" -v; fi'",
+    "test:figma": "sh -c 'cd figma-plugin && bun run build && bun test'",
+    "verify": "bun run lint && bun run typecheck && bun run test:ts && bun run test:py && bun run test:figma",
+    "start:runtime": "bun run apps/local-runtime/src/server.ts",
+    "start:web": "bun run apps/web/src/server.ts"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/rik9922/CamDetect.git"
+  },
+  "license": "MIT",
+  "devDependencies": {
+    "@types/bun": "^1.5.0",
+    "typescript": "^7.1.2"
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "name": "@uvi/local-runtime",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@uvi/contracts": "workspace:*",
+    "@uvi/utilities": "workspace:*"
+  },
+  "scripts": {
+    "start": "bun run src/server.ts",
+    "test": "bun test"
+  }
+}

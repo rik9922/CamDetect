@@ -1,0 +1,9 @@
+[project]
+name = "uvi-vision"
+version = "0.1.0"
+description = "Isolated Python vision capability and inference engine foundation for UVI (CamDetect)."
+requires-python = ">=3.12"
+dependencies = []
+
+[project.optional-dependencies]
+vision = ["numpy", "opencv-python-headless", "onnxruntime"]

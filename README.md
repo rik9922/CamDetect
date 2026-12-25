@@ -11,7 +11,7 @@ Universal Visual Intelligence is a local-first, privacy-preserving web visual-in
 ## Current Status
 
 - **Design System & Figma Plugin (`figma-plugin/`)**: Complete local Figma Development Plugin generating 3 Starter-safe pages, 69 bound variables, 51 styles, 44 SVG icons, 17 named Figma `SectionNode`s, 7 `ComponentSet`s + 13 standalone components (`282` real `InstanceNode`s), **73 editable screens**, and **667 same-page prototype links** across 7 flows (`Journeys A–G`). Verified via `bun test` (`13 pass, 0 fail`). Live Figma Desktop visual import remains a manual user step.
-- **Software Implementation Phase**: **P01 (`PASS` — architecture, ADRs `001–013`, versioned `@uvi/contracts` with passing tests, DB schema, UX blueprint, ops docs)**. P00 live webcam / `mediapipe` / Ollama VLM benchmarks remain transparently tracked as open runtime prerequisites (see [IMPLEMENTATION_STATUS.md](docs/implementation/IMPLEMENTATION_STATUS.md), [P00_REPORT.md](docs/phases/P00_REPORT.md), and [P01_REPORT.md](docs/phases/P01_REPORT.md)). Production app (`P02+`) starts next.
+- **Software Implementation Phase**: **P02 (`PASS` — monorepo workspace, strict TS, lint, CI, minimal runtime/web/vision shells, `bun run verify` green: 31/31 tests)**. P00 live webcam / `mediapipe` / Ollama VLM benchmarks remain transparently tracked as open prerequisites for model-shipping phases (see [IMPLEMENTATION_STATUS.md](docs/implementation/IMPLEMENTATION_STATUS.md), [P01_REPORT.md](docs/phases/P01_REPORT.md), and [P02_REPORT.md](docs/phases/P02_REPORT.md)). Next: **P03**.
 
 ## Repository Layout
 
@@ -51,20 +51,12 @@ CamDetect/
 ## Verification Commands
 
 ```bash
-# Figma plugin build + mock-Figma test suite
-cd figma-plugin && /opt/homebrew/bin/bun run build && /opt/homebrew/bin/bun test
+# Run full P02 verification pipeline (lint + strict tsc + TS/Python/Figma tests)
+/opt/homebrew/bin/bun run verify
 
-# P00 POC A automated state-machine & loopback server test
-/opt/homebrew/bin/bun test poc/poc-a-camera/camera_poc.test.ts
-
-# P01 versioned contracts test suite
-/opt/homebrew/bin/bun test packages/contracts/src/contracts.test.ts
-
-# P00 POC B vision environment & decode/ORT benchmark (.venv)
-.venv/bin/python poc/poc-b-vision/benchmark_vision.py
-
-# P00 POC C local Ollama VLM probe
-/opt/homebrew/bin/bun run poc/poc-c-local-ai/benchmark_vlm.ts
+# Start minimal P02 loopback services (in separate terminals)
+/opt/homebrew/bin/bun run start:runtime   # http://127.0.0.1:4310/api/v1/health
+/opt/homebrew/bin/bun run start:web       # http://127.0.0.1:4174
 ```
 
 ## Limitations
