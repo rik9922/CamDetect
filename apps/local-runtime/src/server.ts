@@ -6,6 +6,13 @@ import {
   type RuntimeHealth,
   type WsEnvelope,
 } from '@uvi/contracts';
+import { createLogger, isOriginAllowed, loadRuntimeConfig, type RuntimeConfig } from '@uvi/utilities';
+import { UviDatabase } from './db';
+import { ModelRegistry } from './model-registry';
+import { generatePairingToken, isHostLoopback, isValidToken, RateLimiter, readJsonBodyBounded } from './security';
+import { VisionWorkerSupervisor } from './worker-supervisor';
+
+const HIGH_DETAIL_MAX_P95_MS = 35;
 
 const VALID_CAMERA_STATES = new Set<CameraSessionState>([
   'IDLE',
@@ -23,11 +30,25 @@ const VALID_ADAPTER_TYPES = new Set<CameraAdapterType>(['browser', 'usb', 'rtsp'
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
-import { createLogger, isOriginAllowed, loadRuntimeConfig, type RuntimeConfig } from '@uvi/utilities';
-import { UviDatabase } from './db';
-import { ModelRegistry } from './model-registry';
-import { generatePairingToken, isHostLoopback, isValidToken, RateLimiter, readJsonBodyBounded } from './security';
-import { VisionWorkerSupervisor } from './worker-supervisor';
+
+function safeDecodeParam(raw: string): string | null {
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    return null;
+  }
+}
+
+interface LiveTelemetryState {
+  queueDepth: number;
+  droppedFrames: number;
+  previewFps: number | null;
+  analysisFps: number | null;
+  p50LatencyMs: number | null;
+  p95LatencyMs: number | null;
+  overloaded: boolean;
+  overloadReason: string | null;
+}
 
 const logger = createLogger('local-runtime');
 
@@ -71,6 +92,24 @@ export function createLocalRuntimeServer(opts: LocalRuntimeServerOptions = {}): 
   const worker = opts.workerSupervisor ?? null;
   const limiter = new RateLimiter(opts.rateLimitMax ?? 120, 60_000);
   const wsClients = new Set<{ send(data: string): void }>();
+  const telemetry: LiveTelemetryState = {
+    queueDepth: 0,
+    droppedFrames: 0,
+    previewFps: null,
+    analysisFps: null,
+    p50LatencyMs: null,
+    p95LatencyMs: null,
+    overloaded: false,
+    overloadReason: null,
+  };
+
+  const resetTelemetry = () => {
+    telemetry.queueDepth = 0;
+    telemetry.previewFps = null;
+    telemetry.analysisFps = null;
+    telemetry.overloaded = false;
+    telemetry.overloadReason = null;
+  };
 
   const broadcast = (type: string, correlationId: string, payload: unknown) => {
     const msg = JSON.stringify(makeWsEnvelope(type, correlationId, payload));
@@ -83,17 +122,30 @@ export function createLocalRuntimeServer(opts: LocalRuntimeServerOptions = {}): 
     }
   };
 
-  const buildHealth = (): RuntimeHealth & { contractVersion: string; phase: string } => ({
+  const buildHealth = (): RuntimeHealth & {
+    contractVersion: string;
+    phase: string;
+    activeProfile: string;
+    overloaded: boolean;
+    overloadReason: string | null;
+    p50LatencyMs: number | null;
+    p95LatencyMs: number | null;
+  } => ({
     contractVersion: CONTRACT_VERSION,
-    phase: 'P03',
+    phase: 'P05',
+    activeProfile: db.getActiveProfile()?.id ?? 'balanced',
+    overloaded: telemetry.overloaded,
+    overloadReason: telemetry.overloadReason,
+    p50LatencyMs: telemetry.p50LatencyMs,
+    p95LatencyMs: telemetry.p95LatencyMs,
     bindAddress: '127.0.0.1',
     gatewayReady: true,
     visionWorkerHealthy: worker ? worker.getStatus().healthy : false,
     activeSessions: db.listSessions().filter((s) => s.state === 'LIVE' || s.state === 'IDLE').length,
-    queueDepth: 0,
-    droppedFrames: 0,
-    previewFps: null,
-    analysisFps: null,
+    queueDepth: telemetry.queueDepth,
+    droppedFrames: telemetry.droppedFrames,
+    previewFps: telemetry.previewFps,
+    analysisFps: telemetry.analysisFps,
     rawVideoStored: false,
     checkedAtUtc: new Date().toISOString(),
   });
@@ -182,7 +234,7 @@ export function createLocalRuntimeServer(opts: LocalRuntimeServerOptions = {}): 
         return Response.json(
           {
             contractVersion: CONTRACT_VERSION,
-            phase: 'P03',
+            phase: 'P05',
             platform: process.platform,
             arch: process.arch,
             bunVersion: Bun.version,
@@ -278,7 +330,10 @@ export function createLocalRuntimeServer(opts: LocalRuntimeServerOptions = {}): 
       if (req.method === 'PATCH' && sessionStateMatch) {
         const deny = requireAuth();
         if (deny) return deny;
-        const sessionId = decodeURIComponent(sessionStateMatch[1]!);
+        const sessionId = safeDecodeParam(sessionStateMatch[1]!);
+        if (sessionId === null) {
+          return Response.json({ error: 'Malformed URL parameter encoding.' }, { status: 400, headers: corsHeaders });
+        }
         const body = await readJsonBodyBounded(req);
         if (!body.ok) return Response.json({ error: body.error }, { status: body.status, headers: corsHeaders });
         if (!isPlainObject(body.data)) {
@@ -318,9 +373,112 @@ export function createLocalRuntimeServer(opts: LocalRuntimeServerOptions = {}): 
         const deny = requireAuth();
         if (deny) return deny;
         const stopped = db.stopAllSessions('USER_STOP_ALL');
+        resetTelemetry();
         db.recordAudit(correlationId, 'session.stop_all', { stoppedCount: stopped });
         broadcast('session.stopped', correlationId, { stoppedCount: stopped });
-        return Response.json({ stoppedCount: stopped }, { headers: corsHeaders });
+        return Response.json({ stoppedCount: stopped, telemetry: buildHealth() }, { headers: corsHeaders });
+      }
+
+      if (req.method === 'GET' && url.pathname === '/api/v1/profiles') {
+        return Response.json(
+          {
+            activeProfileId: db.getActiveProfile()?.id ?? 'balanced',
+            profiles: db.listProfiles(),
+          },
+          { headers: corsHeaders }
+        );
+      }
+
+      if (req.method === 'POST' && url.pathname === '/api/v1/profiles/active') {
+        const deny = requireAuth();
+        if (deny) return deny;
+        const body = await readJsonBodyBounded(req);
+        if (!body.ok) return Response.json({ error: body.error }, { status: body.status, headers: corsHeaders });
+        if (!isPlainObject(body.data)) {
+          return Response.json({ error: 'Profile payload must be a JSON object.' }, { status: 400, headers: corsHeaders });
+        }
+        const profileId = typeof body.data.profileId === 'string' ? body.data.profileId.trim() : '';
+        const profile = db.getProfile(profileId);
+        if (!profile) {
+          return Response.json({ error: `Unknown processing profile "${profileId}".` }, { status: 404, headers: corsHeaders });
+        }
+        if (profile.id === 'high-detail' && (telemetry.p95LatencyMs === null || telemetry.p95LatencyMs >= HIGH_DETAIL_MAX_P95_MS)) {
+          return Response.json(
+            {
+              error: `High Detail profile is gated until measured p95 latency is < ${HIGH_DETAIL_MAX_P95_MS} ms (current: ${
+                telemetry.p95LatencyMs === null ? 'unmeasured' : `${telemetry.p95LatencyMs.toFixed(2)} ms`
+              }).`,
+            },
+            { status: 409, headers: corsHeaders }
+          );
+        }
+        const updated = db.setActiveProfile(profile.id)!;
+        db.recordAudit(correlationId, 'profile.changed', { profileId: updated.id });
+        broadcast('runtime.profile_changed', correlationId, {
+          activeProfileId: updated.id,
+          targetAnalysisFps: updated.target_analysis_fps,
+          maxQueueDepth: updated.max_queue_depth,
+        });
+        return Response.json({ activeProfileId: updated.id, profile: updated }, { headers: corsHeaders });
+      }
+
+      if (req.method === 'POST' && url.pathname === '/api/v1/pipeline/telemetry') {
+        const deny = requireAuth();
+        if (deny) return deny;
+        const body = await readJsonBodyBounded(req);
+        if (!body.ok) return Response.json({ error: body.error }, { status: body.status, headers: corsHeaders });
+        if (!isPlainObject(body.data)) {
+          return Response.json({ error: 'Telemetry payload must be a JSON object.' }, { status: 400, headers: corsHeaders });
+        }
+        const rawCheck = validateWsEnvelope({
+          contractVersion: CONTRACT_VERSION,
+          type: 'runtime.telemetry',
+          correlationId,
+          sentAtUtc: new Date().toISOString(),
+          payload: body.data,
+        });
+        if (!rawCheck.ok) {
+          return Response.json({ error: rawCheck.errors.join('; ') }, { status: 400, headers: corsHeaders });
+        }
+        const d = body.data;
+        const prevOverloaded = telemetry.overloaded;
+        if (typeof d.queueDepth === 'number' && Number.isFinite(d.queueDepth) && d.queueDepth >= 0) {
+          telemetry.queueDepth = Math.floor(d.queueDepth);
+        }
+        if (typeof d.droppedFrames === 'number' && Number.isFinite(d.droppedFrames) && d.droppedFrames >= 0) {
+          telemetry.droppedFrames = Math.floor(d.droppedFrames);
+        }
+        if (d.previewFps === null || (typeof d.previewFps === 'number' && Number.isFinite(d.previewFps) && d.previewFps >= 0)) {
+          telemetry.previewFps = d.previewFps;
+        }
+        if (d.analysisFps === null || (typeof d.analysisFps === 'number' && Number.isFinite(d.analysisFps) && d.analysisFps >= 0)) {
+          telemetry.analysisFps = d.analysisFps;
+        }
+        if (d.p50LatencyMs === null || (typeof d.p50LatencyMs === 'number' && Number.isFinite(d.p50LatencyMs) && d.p50LatencyMs >= 0)) {
+          telemetry.p50LatencyMs = d.p50LatencyMs;
+        }
+        if (d.p95LatencyMs === null || (typeof d.p95LatencyMs === 'number' && Number.isFinite(d.p95LatencyMs) && d.p95LatencyMs >= 0)) {
+          telemetry.p95LatencyMs = d.p95LatencyMs;
+        }
+        if (typeof d.overloaded === 'boolean') {
+          telemetry.overloaded = d.overloaded;
+        }
+        if (d.overloadReason === null || typeof d.overloadReason === 'string') {
+          telemetry.overloadReason = d.overloadReason === null ? null : d.overloadReason.slice(0, 240);
+        }
+        const snap = buildHealth();
+        if (!prevOverloaded && telemetry.overloaded) {
+          broadcast('runtime.overloaded', correlationId, {
+            reason: telemetry.overloadReason,
+            recommendedProfileId: 'low-resource',
+            queueDepth: telemetry.queueDepth,
+            droppedFrames: telemetry.droppedFrames,
+            p95LatencyMs: telemetry.p95LatencyMs,
+          });
+        } else {
+          broadcast('runtime.status', correlationId, snap);
+        }
+        return Response.json({ health: snap }, { headers: corsHeaders });
       }
 
       if (req.method === 'GET' && url.pathname === '/api/v1/modules') {
@@ -335,9 +493,13 @@ export function createLocalRuntimeServer(opts: LocalRuntimeServerOptions = {}): 
       if (req.method === 'POST' && modelToggle) {
         const deny = requireAuth();
         if (deny) return deny;
-        const [, modelId, action] = modelToggle;
+        const modelId = safeDecodeParam(modelToggle[1]!);
+        if (modelId === null) {
+          return Response.json({ error: 'Malformed URL parameter encoding.' }, { status: 400, headers: corsHeaders });
+        }
+        const action = modelToggle[2]!;
         try {
-          const updated = models.setEnabled(modelId!, action === 'enable');
+          const updated = models.setEnabled(modelId, action === 'enable');
           db.recordAudit(correlationId, `model.${action}`, { modelId, state: updated.lifecycleState });
           return Response.json({ model: updated }, { headers: corsHeaders });
         } catch (err) {
@@ -452,7 +614,7 @@ export function createLocalRuntimeServer(opts: LocalRuntimeServerOptions = {}): 
     },
   });
 
-  logger.info('Local runtime listening', { host: cfg.host, port: server.port, phase: 'P03' });
+  logger.info('Local runtime listening', { host: cfg.host, port: server.port, phase: 'P05' });
 
   return {
     server,

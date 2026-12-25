@@ -32,6 +32,13 @@
       "name": "@uvi/contracts",
       "version": "1.0.0",
     },
+    "packages/frame-pipeline": {
+      "name": "@uvi/frame-pipeline",
+      "version": "1.0.0",
+      "dependencies": {
+        "@uvi/contracts": "workspace:*",
+      },
+    },
     "packages/utilities": {
       "name": "@uvi/utilities",
       "version": "0.1.0",
@@ -87,6 +94,8 @@
     "@uvi/camera-interfaces": ["@uvi/camera-interfaces@workspace:packages/camera-interfaces"],
 
     "@uvi/contracts": ["@uvi/contracts@workspace:packages/contracts"],
+
+    "@uvi/frame-pipeline": ["@uvi/frame-pipeline@workspace:packages/frame-pipeline"],
 
     "@uvi/local-runtime": ["@uvi/local-runtime@workspace:apps/local-runtime"],
 

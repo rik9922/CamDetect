@@ -11,7 +11,7 @@ Universal Visual Intelligence is a local-first, privacy-preserving web visual-in
 ## Current Status
 
 - **Design System & Figma Plugin (`figma-plugin/`)**: Complete local Figma Development Plugin generating 3 Starter-safe pages, 69 bound variables, 51 styles, 44 SVG icons, 17 named Figma `SectionNode`s, 7 `ComponentSet`s + 13 standalone components (`282` real `InstanceNode`s), **73 editable screens**, and **667 same-page prototype links** across 7 flows (`Journeys A–G`). Verified via `bun test` (`13 pass, 0 fail`). Live Figma Desktop visual import remains a manual user step.
-- **Software Implementation Phase**: **P04 (`PASS` — P03 runtime hardening + `@uvi/camera-interfaces` adapters + interactive light-first Camera Studio with synthetic MP4 replay; `48/48` tests green)**. GitHub Actions CI (`P02` and `P03`) passing. P00 live webcam / `mediapipe` / Ollama VLM benchmarks remain transparently tracked as open prerequisites for model-shipping phases (see [IMPLEMENTATION_STATUS.md](docs/implementation/IMPLEMENTATION_STATUS.md) and [P04_REPORT.md](docs/phases/P04_REPORT.md)). Next: **P05**.
+- **Software Implementation Phase**: **P05 (`PASS` — P03/P04 reverification fixes + `@uvi/frame-pipeline` bounded drop-oldest scheduler, processing profiles, live overload telemetry & studio controls; `56/56` tests green)**. GitHub Actions CI (`P02` and `P03`) passing. P00 live webcam / `mediapipe` / Ollama VLM benchmarks remain transparently tracked as open prerequisites for model-shipping phases (see [IMPLEMENTATION_STATUS.md](docs/implementation/IMPLEMENTATION_STATUS.md) and [P05_REPORT.md](docs/phases/P05_REPORT.md)). Next: **P06**.
 
 ## Repository Layout
 
@@ -61,6 +61,6 @@ CamDetect/
 
 ## Limitations
 
-- Intelligence modules, event timeline, AI companion, automations, analytics, and multi-camera/RTSP (`P05–P17`) are not implemented yet.
+- Intelligence modules, event timeline, AI companion, automations, analytics, and multi-camera/RTSP (`P06–P17`) are not implemented yet.
 - Model candidates in `docs/licensing/MODEL_ASSET_REGISTER.md` are `UNDER_EVALUATION` / `PROPOSED` — none are approved for shipping yet.
 - Physical webcam capture requires interactive browser permission via `http://127.0.0.1:4174` (deterministic synthetic replay clip works without a physical camera).

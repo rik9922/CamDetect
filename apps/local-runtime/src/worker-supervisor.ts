@@ -165,12 +165,17 @@ export class VisionWorkerSupervisor {
     }
   }
 
-  async sendCommand(cmd: 'ping' | 'capabilities' | 'shutdown', timeoutMs = 3000): Promise<Record<string, unknown>> {
+  async sendCommand(
+    cmd: 'ping' | 'capabilities' | 'shutdown' | 'analyze_meta',
+    timeoutMs = 3000,
+    payload?: Record<string, unknown>
+  ): Promise<Record<string, unknown>> {
     if (!this.proc || !this.proc.stdin || typeof this.proc.stdin === 'number') {
       throw new Error('Vision worker is not running');
     }
     const id = `req_${++this.seq}`;
-    const line = JSON.stringify({ id, cmd }) + '\n';
+    const body: Record<string, unknown> = payload !== undefined ? { id, cmd, payload } : { id, cmd };
+    const line = JSON.stringify(body) + '\n';
     const promise = new Promise<Record<string, unknown>>((resolve, reject) => {
       const timer = setTimeout(() => {
         this.pending.delete(id);

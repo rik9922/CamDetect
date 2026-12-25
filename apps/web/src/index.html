@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Universal Visual Intelligence — Live Camera Studio (P04)</title>
+  <title>Universal Visual Intelligence — Live Camera Studio (P05)</title>
   <link rel="stylesheet" href="/styles.css" />
 </head>
 <body>
@@ -67,7 +67,7 @@
         <span id="sidebarRuntimeDot" class="dot"></span>
         <span id="sidebarRuntimeText">Checking local runtime…</span>
       </div>
-      <div>127.0.0.1 loopback · Zero cloud<br />UVI v0.1.0 · P04 Camera Studio</div>
+      <div>127.0.0.1 loopback · Zero cloud<br />UVI v0.1.0 · P05 Frame Pipeline</div>
     </div>
   </aside>
 
@@ -125,6 +125,16 @@
           </div>
         </div>
 
+        <div id="overloadAlert" class="alert alert-warning" role="status" aria-live="polite">
+          <div class="alert-row">
+            <div>
+              <strong>OVERLOADED — Reduced Processing</strong>
+              <div id="overloadBody"></div>
+            </div>
+            <button id="switchLowResourceBtn" type="button" class="btn-primary">Switch to Low Resource</button>
+          </div>
+        </div>
+
         <div id="errorAlert" class="alert" role="alert" aria-live="polite">
           <strong id="errorTitle">Camera Error</strong>
           <span id="errorBody"></span>
@@ -152,6 +162,14 @@
               <option value="15">15 FPS</option>
             </select>
           </div>
+          <div class="field">
+            <label for="profileSelect">Processing Profile</label>
+            <select id="profileSelect">
+              <option value="balanced" selected>Balanced (12 Hz · Queue 4)</option>
+              <option value="low-resource">Low Resource (6 Hz · Queue 2)</option>
+              <option value="high-detail" disabled>High Detail (24 Hz · Gated &lt;35ms p95)</option>
+            </select>
+          </div>
         </div>
 
         <div class="action-bar">
@@ -170,7 +188,7 @@
             <h2>Live Capture Metrics</h2>
             <span class="pill pill-idle">Measured</span>
           </div>
-          <p class="subtle">Values show <code>—</code> when idle. Analysis sampling runs off-screen at max 10 Hz.</p>
+          <p class="subtle">Values show <code>—</code> when idle. Bounded drop-oldest queue enforces backpressure.</p>
           <div class="metrics-grid" style="margin-top: 12px;">
             <div class="metric">
               <span>Resolution</span>
@@ -185,16 +203,24 @@
               <strong id="metricSampleFps">—</strong>
             </div>
             <div class="metric">
-              <span>Sample Latency</span>
+              <span>p50 / p95 Latency</span>
               <strong id="metricLatency">—</strong>
+            </div>
+            <div class="metric">
+              <span>Queue Depth</span>
+              <strong id="metricQueue">0 / 4</strong>
+            </div>
+            <div class="metric">
+              <span>Dropped Frames</span>
+              <strong id="metricDropped">0</strong>
             </div>
             <div class="metric">
               <span>Sampled Frames</span>
               <strong id="metricFrames">0</strong>
             </div>
             <div class="metric">
-              <span>Source Type</span>
-              <strong id="metricSourceType">—</strong>
+              <span>Active Profile</span>
+              <strong id="metricProfile">Balanced</strong>
             </div>
           </div>
         </section>

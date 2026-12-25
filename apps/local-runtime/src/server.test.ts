@@ -13,7 +13,7 @@ describe('@uvi/local-runtime (P03 control plane & security)', () => {
       expect(res.headers.get('access-control-allow-origin')).toBe('http://127.0.0.1:4174');
       const data = (await res.json()) as Record<string, unknown>;
       expect(data.contractVersion).toBe(CONTRACT_VERSION);
-      expect(data.phase).toBe('P03');
+      expect(data.phase).toBe('P05');
       expect(data.bindAddress).toBe('127.0.0.1');
       expect(data.rawVideoStored).toBe(false);
 
@@ -190,6 +190,120 @@ describe('@uvi/local-runtime (P03 control plane & security)', () => {
       const camStateMsgs = wsEvents.filter((m) => m.type === 'camera.state');
       expect(camStateMsgs.some((m) => m.payload.state === 'LIVE' && m.payload.sessionId === session.id)).toBe(true);
       expect(camStateMsgs.some((m) => m.payload.state === 'STOPPED' && m.payload.sessionId === session.id)).toBe(true);
+    } finally {
+      await h.stop();
+    }
+  });
+
+  test('P05: guards malformed URI params, gates high-detail profile, updates telemetry & broadcasts overload', async () => {
+    const h = createLocalRuntimeServer({ portOverride: 0 });
+    const headers = { 'x-uvi-token': h.pairingToken, 'content-type': 'application/json' };
+    try {
+      // Malformed % URI parameter -> 400 (never 500)
+      const badSessionUri = await fetch(`http://127.0.0.1:${h.port}/api/v1/sessions/%E0%A4%A/state`, {
+        method: 'PATCH',
+        headers,
+        body: JSON.stringify({ state: 'LIVE' }),
+      });
+      expect(badSessionUri.status).toBe(400);
+
+      const badModelUri = await fetch(`http://127.0.0.1:${h.port}/api/v1/models/%E0%A4%A/enable`, {
+        method: 'POST',
+        headers,
+      });
+      expect(badModelUri.status).toBe(400);
+
+      // List profiles includes balanced, low-resource, high-detail
+      const listRes = await fetch(`http://127.0.0.1:${h.port}/api/v1/profiles`);
+      expect(listRes.status).toBe(200);
+      const listData = (await listRes.json()) as { activeProfileId: string; profiles: Array<{ id: string }> };
+      expect(listData.activeProfileId).toBe('balanced');
+      expect(listData.profiles.map((p) => p.id).sort()).toEqual(['balanced', 'high-detail', 'low-resource']);
+
+      // Switching to high-detail without <35ms baseline -> 409
+      const gatedRes = await fetch(`http://127.0.0.1:${h.port}/api/v1/profiles/active`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ profileId: 'high-detail' }),
+      });
+      expect(gatedRes.status).toBe(409);
+
+      // Switching to low-resource succeeds
+      const lowRes = await fetch(`http://127.0.0.1:${h.port}/api/v1/profiles/active`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ profileId: 'low-resource' }),
+      });
+      expect(lowRes.status).toBe(200);
+      expect(((await lowRes.json()) as any).activeProfileId).toBe('low-resource');
+
+      // Telemetry rejects raw media (FRM-004)
+      const rawMediaRes = await fetch(`http://127.0.0.1:${h.port}/api/v1/pipeline/telemetry`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ queueDepth: 1, imageBase64: 'AAAA' }),
+      });
+      expect(rawMediaRes.status).toBe(400);
+
+      // Connect WS and observe runtime.overloaded broadcast
+      const ws = new WebSocket(`ws://127.0.0.1:${h.port}/api/v1/ws?token=${h.pairingToken}`);
+      const wsMsgs: any[] = [];
+      await new Promise<void>((resolve, reject) => {
+        ws.onopen = () => resolve();
+        ws.onerror = () => reject(new Error('WS failed'));
+      });
+      ws.onmessage = (evt) => wsMsgs.push(JSON.parse(String(evt.data)));
+
+      const ovRes = await fetch(`http://127.0.0.1:${h.port}/api/v1/pipeline/telemetry`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          queueDepth: 4,
+          droppedFrames: 7,
+          previewFps: 30,
+          analysisFps: 5.5,
+          p50LatencyMs: 120,
+          p95LatencyMs: 165,
+          overloaded: true,
+          overloadReason: 'Queue stayed full',
+        }),
+      });
+      expect(ovRes.status).toBe(200);
+      await new Promise((r) => setTimeout(r, 25));
+      ws.close();
+
+      expect(wsMsgs.some((m) => m.type === 'runtime.overloaded')).toBe(true);
+      const healthOv = (await fetch(`http://127.0.0.1:${h.port}/api/v1/health`).then((r) => r.json())) as any;
+      expect(healthOv.overloaded).toBe(true);
+      expect(healthOv.queueDepth).toBe(4);
+      expect(healthOv.droppedFrames).toBe(7);
+
+      // Fast <35ms telemetry unlocks high-detail profile
+      await fetch(`http://127.0.0.1:${h.port}/api/v1/pipeline/telemetry`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          queueDepth: 0,
+          p50LatencyMs: 8,
+          p95LatencyMs: 14,
+          overloaded: false,
+          overloadReason: null,
+        }),
+      });
+      const highRes = await fetch(`http://127.0.0.1:${h.port}/api/v1/profiles/active`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ profileId: 'high-detail' }),
+      });
+      expect(highRes.status).toBe(200);
+      expect(((await highRes.json()) as any).activeProfileId).toBe('high-detail');
+
+      // Stop All resets live telemetry back to idle
+      await fetch(`http://127.0.0.1:${h.port}/api/v1/stop-all`, { method: 'POST', headers });
+      const healthAfterStop = (await fetch(`http://127.0.0.1:${h.port}/api/v1/health`).then((r) => r.json())) as any;
+      expect(healthAfterStop.queueDepth).toBe(0);
+      expect(healthAfterStop.overloaded).toBe(false);
+      expect(healthAfterStop.previewFps).toBeNull();
     } finally {
       await h.stop();
     }

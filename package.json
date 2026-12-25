@@ -8,7 +8,7 @@
     "packages/*"
   ],
   "scripts": {
-    "typecheck": "bun --bun x tsc -p packages/contracts/tsconfig.json --noEmit && bun --bun x tsc -p packages/utilities/tsconfig.json --noEmit && bun --bun x tsc -p packages/camera-interfaces/tsconfig.json --noEmit && bun --bun x tsc -p apps/local-runtime/tsconfig.json --noEmit && bun --bun x tsc -p apps/web/tsconfig.json --noEmit",
+    "typecheck": "bun --bun x tsc -p packages/contracts/tsconfig.json --noEmit && bun --bun x tsc -p packages/utilities/tsconfig.json --noEmit && bun --bun x tsc -p packages/camera-interfaces/tsconfig.json --noEmit && bun --bun x tsc -p packages/frame-pipeline/tsconfig.json --noEmit && bun --bun x tsc -p apps/local-runtime/tsconfig.json --noEmit && bun --bun x tsc -p apps/web/tsconfig.json --noEmit",
     "lint": "bun run scripts/lint.ts",
     "test:ts": "bun test packages/ apps/ poc/poc-a-camera/",
     "test:py": "sh -c 'if [ -x .venv/bin/python ]; then .venv/bin/python -m unittest discover -s engines/vision/tests -p \"test_*.py\" -v; else python3 -m unittest discover -s engines/vision/tests -p \"test_*.py\" -v; fi'",

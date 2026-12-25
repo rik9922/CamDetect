@@ -493,8 +493,22 @@ select:focus-visible {
 /* Controls grid */
 .controls-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 10px;
+}
+
+.alert-warning {
+  border-color: #F2D5A5;
+  background: var(--amber-pale);
+  color: var(--amber-ink);
+}
+
+.alert-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
 }
 
 .field {

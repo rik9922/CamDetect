@@ -3,6 +3,7 @@ import {
   CONTRACT_VERSION,
   isValidEventTransition,
   validateAutomationRule,
+  validateFrameMetadata,
   validateGroundedCommentary,
   validateModelManifest,
   validateTemporaryTrack,
@@ -120,6 +121,45 @@ describe('@uvi/contracts v1.0.0', () => {
         observedFacts: ['Something happened'],
         evidenceRefs: [],
         uncertainty: 'Unknown',
+      }).ok
+    ).toBe(false);
+  });
+
+  test('validates FrameMetadata strictly and rejects embedded raw media (FRM-003/FRM-004)', () => {
+    expect(
+      validateFrameMetadata({
+        sessionId: 'sess-1',
+        sourceId: 'cam-1',
+        frameId: 1,
+        width: 1280,
+        height: 720,
+        capturedAtUtc: '2026-12-25T11:00:00.000Z',
+        monotonicMs: 12.5,
+      }).ok
+    ).toBe(true);
+
+    expect(
+      validateFrameMetadata({
+        sessionId: 'sess-1',
+        sourceId: 'cam-1',
+        frameId: 0,
+        width: 1280,
+        height: 720,
+        capturedAtUtc: 'bad-date',
+        monotonicMs: -1,
+      }).ok
+    ).toBe(false);
+
+    expect(
+      validateFrameMetadata({
+        sessionId: 'sess-1',
+        sourceId: 'cam-1',
+        frameId: 2,
+        width: 640,
+        height: 480,
+        capturedAtUtc: '2026-12-25T11:00:00.000Z',
+        monotonicMs: 25,
+        rawFrame: 'AAAA',
       }).ok
     ).toBe(false);
   });

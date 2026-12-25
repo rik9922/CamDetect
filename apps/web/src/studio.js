@@ -3,7 +3,17 @@
 
   const REPLAY_CLIP_URL = '/fixtures/synthetic_test_clip.mp4';
   const RUNTIME_HEALTH_URL = 'http://127.0.0.1:4310/api/v1/health';
-  const SAMPLE_INTERVAL_MS = 100; // Bounded 10 Hz offscreen sampling loop
+  const HIGH_DETAIL_MAX_P95_MS = 35;
+  const LATENCY_WINDOW_SIZE = 120;
+  const SATURATION_WINDOW_MS = 2000;
+  const OVERLOAD_FACTOR = 1.5;
+  const RECOVERY_FACTOR = 1.15;
+
+  const PROFILES = {
+    balanced: { id: 'balanced', label: 'Balanced', targetFps: 12, maxQueueDepth: 4 },
+    'low-resource': { id: 'low-resource', label: 'Low Resource', targetFps: 6, maxQueueDepth: 2 },
+    'high-detail': { id: 'high-detail', label: 'High Detail', targetFps: 24, maxQueueDepth: 4 },
+  };
 
   const els = {
     videoStage: document.getElementById('videoStage'),
@@ -15,12 +25,16 @@
     sourceLabelChip: document.getElementById('sourceLabelChip'),
     stageOverlayBadge: document.getElementById('stageOverlayBadge'),
     stageOverlayMetrics: document.getElementById('stageOverlayMetrics'),
+    overloadAlert: document.getElementById('overloadAlert'),
+    overloadBody: document.getElementById('overloadBody'),
+    switchLowResourceBtn: document.getElementById('switchLowResourceBtn'),
     errorAlert: document.getElementById('errorAlert'),
     errorTitle: document.getElementById('errorTitle'),
     errorBody: document.getElementById('errorBody'),
     deviceSelect: document.getElementById('deviceSelect'),
     resolutionSelect: document.getElementById('resolutionSelect'),
     fpsSelect: document.getElementById('fpsSelect'),
+    profileSelect: document.getElementById('profileSelect'),
     startLiveBtn: document.getElementById('startLiveBtn'),
     emptyStartBtn: document.getElementById('emptyStartBtn'),
     loadReplayBtn: document.getElementById('loadReplayBtn'),
@@ -41,20 +55,30 @@
     metricNegFps: document.getElementById('metricNegFps'),
     metricSampleFps: document.getElementById('metricSampleFps'),
     metricLatency: document.getElementById('metricLatency'),
+    metricQueue: document.getElementById('metricQueue'),
+    metricDropped: document.getElementById('metricDropped'),
     metricFrames: document.getElementById('metricFrames'),
-    metricSourceType: document.getElementById('metricSourceType'),
+    metricProfile: document.getElementById('metricProfile'),
   };
 
   const ctx = els.canvas.getContext('2d', { willReadFrequently: false });
 
   let currentState = 'IDLE';
+  let activeProfileId = 'balanced';
+  let activeSourceLabel = 'No source active';
   let activeStream = null;
   let lastMode = null; // 'live' | 'replay' | null
   let lastOptions = null;
   let samplingTimer = null;
-  let sampledFrames = 0;
+  let frameQueue = [];
+  let frameIdSeq = 0;
+  let droppedFrames = 0;
   let sampleWindowStart = 0;
   let sampleWindowCount = 0;
+  let latencySamples = [];
+  let saturatedSinceMs = null;
+  let overloaded = false;
+  let overloadReason = null;
   let coverMode = false;
 
   function timeTag() {
@@ -76,6 +100,16 @@
     }
   }
 
+  function getActiveProfile() {
+    return PROFILES[activeProfileId] || PROFILES.balanced;
+  }
+
+  function percentile(sorted, p) {
+    if (sorted.length === 0) return null;
+    const idx = Math.min(sorted.length - 1, Math.max(0, Math.ceil((p / 100) * sorted.length) - 1));
+    return sorted[idx];
+  }
+
   function showError(title, body) {
     els.errorTitle.textContent = title;
     els.errorBody.textContent = body;
@@ -88,27 +122,56 @@
     els.errorBody.textContent = '';
   }
 
+  function updateOverloadUi(isOverloaded, reason) {
+    overloaded = isOverloaded;
+    overloadReason = reason || null;
+    els.overloadAlert.classList.toggle('visible', overloaded);
+    els.overloadBody.textContent = overloaded ? (overloadReason || 'Processing load exceeded profile target.') : '';
+  }
+
+  function updateHighDetailGate(p95Ms) {
+    const opt = els.profileSelect.querySelector('option[value="high-detail"]');
+    if (!opt) return;
+    const unlocked = typeof p95Ms === 'number' && Number.isFinite(p95Ms) && p95Ms < HIGH_DETAIL_MAX_P95_MS;
+    opt.disabled = !unlocked;
+    if (!unlocked && activeProfileId === 'high-detail') {
+      applyProfile('balanced', 'High Detail re-gated after latency rise');
+    }
+  }
+
   function resetMetrics() {
-    sampledFrames = 0;
+    frameQueue = [];
+    frameIdSeq = 0;
+    droppedFrames = 0;
     sampleWindowStart = 0;
     sampleWindowCount = 0;
+    latencySamples = [];
+    saturatedSinceMs = null;
+    updateOverloadUi(false, null);
+
+    const prof = getActiveProfile();
     els.metricRes.textContent = '—';
     els.metricNegFps.textContent = '—';
     els.metricSampleFps.textContent = '—';
     els.metricLatency.textContent = '—';
+    els.metricQueue.textContent = `0 / ${prof.maxQueueDepth}`;
+    els.metricDropped.textContent = '0';
     els.metricFrames.textContent = '0';
-    els.metricSourceType.textContent = '—';
+    els.metricProfile.textContent = prof.label;
     els.stageOverlayMetrics.textContent = '— × — · — FPS';
+    updateHighDetailGate(null);
   }
 
   function setUiState(nextState, sourceLabel) {
     currentState = nextState;
+    if (sourceLabel) activeSourceLabel = sourceLabel;
 
     const map = {
       IDLE: { pill: 'pill pill-idle', dot: 'dot', label: 'IDLE · Camera Off', overlay: 'No Active Feed' },
       REQUESTING_PERMISSION: { pill: 'pill pill-warning', dot: 'dot', label: 'REQUESTING PERMISSION', overlay: 'Awaiting Permission' },
       LIVE: { pill: 'pill pill-live', dot: 'dot live', label: 'LIVE · Webcam Active', overlay: 'LIVE CAMERA' },
       REPLAY_ACTIVE: { pill: 'pill pill-replay', dot: 'dot replay', label: 'REPLAY · Not LIVE', overlay: 'REPLAY · Not LIVE' },
+      OVERLOADED: { pill: 'pill pill-warning', dot: 'dot', label: 'OVERLOADED · Reduced Processing', overlay: 'OVERLOADED' },
       STOPPED: { pill: 'pill pill-stopped', dot: 'dot', label: 'STOPPED · Tracks Released', overlay: 'Stopped' },
       PERMISSION_DENIED: { pill: 'pill pill-error', dot: 'dot error', label: 'PERMISSION DENIED', overlay: 'Permission Denied' },
       DEVICE_LOST: { pill: 'pill pill-error', dot: 'dot error', label: 'DEVICE LOST', overlay: 'Device Lost' },
@@ -118,7 +181,8 @@
       ERROR: { pill: 'pill pill-error', dot: 'dot error', label: 'ERROR', overlay: 'Capture Error' },
     };
 
-    const meta = map[nextState] || map.ERROR;
+    const effective = overloaded && (nextState === 'LIVE' || nextState === 'REPLAY_ACTIVE') ? 'OVERLOADED' : nextState;
+    const meta = map[effective] || map.ERROR;
     els.stageStateBadge.className = meta.pill;
     els.stageStateDot.className = meta.dot;
     els.stageStateLabel.textContent = meta.label;
@@ -128,7 +192,7 @@
     els.videoStage.classList.toggle('has-media', hasMedia);
     els.stopBtn.disabled = !hasMedia;
     els.reconnectBtn.disabled = !lastMode || nextState === 'REQUESTING_PERMISSION';
-    els.sourceLabelChip.textContent = sourceLabel || (hasMedia ? 'Active source' : 'No source active');
+    els.sourceLabelChip.textContent = hasMedia ? activeSourceLabel : (sourceLabel || 'No source active');
   }
 
   function stopSamplingLoop() {
@@ -138,8 +202,46 @@
     }
   }
 
+  function evaluatePipelineOverload(nowMs, p95Ms) {
+    const prof = getActiveProfile();
+    const targetInterval = 1000 / prof.targetFps;
+
+    if (frameQueue.length >= prof.maxQueueDepth) {
+      if (saturatedSinceMs === null) saturatedSinceMs = nowMs;
+    } else {
+      saturatedSinceMs = null;
+    }
+
+    const saturatedTooLong = saturatedSinceMs !== null && (nowMs - saturatedSinceMs) >= SATURATION_WINDOW_MS;
+    const latencyTooHigh = latencySamples.length >= 5 && p95Ms !== null && p95Ms > OVERLOAD_FACTOR * targetInterval;
+
+    if (saturatedTooLong) {
+      if (!overloaded) {
+        updateOverloadUi(true, `Queue stayed full (${frameQueue.length}/${prof.maxQueueDepth}) for >= ${SATURATION_WINDOW_MS} ms.`);
+        setUiState(currentState);
+        appendLog('OVERLOADED: sustained queue saturation.');
+      }
+    } else if (latencyTooHigh) {
+      if (!overloaded) {
+        updateOverloadUi(true, `p95 latency (${p95Ms.toFixed(1)} ms) exceeded ${OVERLOAD_FACTOR}× target (${targetInterval.toFixed(1)} ms).`);
+        setUiState(currentState);
+        appendLog('OVERLOADED: high sample latency.');
+      }
+    } else if (
+      overloaded &&
+      frameQueue.length < prof.maxQueueDepth &&
+      (p95Ms === null || p95Ms <= RECOVERY_FACTOR * targetInterval)
+    ) {
+      updateOverloadUi(false, null);
+      setUiState(currentState);
+      appendLog('Pipeline recovered from OVERLOADED state.');
+    }
+  }
+
   function startSamplingLoop() {
     stopSamplingLoop();
+    const prof = getActiveProfile();
+    const intervalMs = Math.max(40, Math.round(1000 / prof.targetFps));
     sampleWindowStart = performance.now();
     sampleWindowCount = 0;
 
@@ -147,23 +249,81 @@
       if (currentState !== 'LIVE' && currentState !== 'REPLAY_ACTIVE') return;
       if (els.video.readyState < 2 || els.video.videoWidth === 0 || !ctx) return;
 
-      const t0 = performance.now();
-      ctx.drawImage(els.video, 0, 0, els.canvas.width, els.canvas.height);
-      const latencyMs = performance.now() - t0;
+      const nowMs = performance.now();
+      frameIdSeq += 1;
+      const meta = {
+        frameId: frameIdSeq,
+        width: els.video.videoWidth,
+        height: els.video.videoHeight,
+        capturedAtUtc: new Date().toISOString(),
+        monotonicMs: nowMs,
+      };
 
-      sampledFrames += 1;
-      sampleWindowCount += 1;
-      els.metricFrames.textContent = String(sampledFrames);
-      els.metricLatency.textContent = `${latencyMs.toFixed(2)} ms`;
+      // Bounded drop-oldest queue
+      if (frameQueue.length >= prof.maxQueueDepth) {
+        frameQueue.shift();
+        droppedFrames += 1;
+        els.metricDropped.textContent = String(droppedFrames);
+      }
+      frameQueue.push(meta);
 
-      const elapsedSec = (performance.now() - sampleWindowStart) / 1000;
+      // Consume one frame immediately off-screen
+      const item = frameQueue.shift();
+      let p50Ms = null;
+      let p95Ms = null;
+      if (item) {
+        const t0 = performance.now();
+        ctx.drawImage(els.video, 0, 0, els.canvas.width, els.canvas.height);
+        const latencyMs = performance.now() - t0;
+
+        latencySamples.push(latencyMs);
+        while (latencySamples.length > LATENCY_WINDOW_SIZE) {
+          latencySamples.shift();
+        }
+        const sorted = [...latencySamples].sort((a, b) => a - b);
+        p50Ms = percentile(sorted, 50);
+        p95Ms = percentile(sorted, 95);
+        els.metricLatency.textContent = `${p50Ms.toFixed(1)} / ${p95Ms.toFixed(1)} ms`;
+        updateHighDetailGate(p95Ms);
+
+        sampleWindowCount += 1;
+        els.metricFrames.textContent = String(frameIdSeq);
+      }
+
+      els.metricQueue.textContent = `${frameQueue.length} / ${prof.maxQueueDepth}`;
+
+      const elapsedSec = (nowMs - sampleWindowStart) / 1000;
       if (elapsedSec >= 1.0) {
         const measuredFps = sampleWindowCount / elapsedSec;
         els.metricSampleFps.textContent = measuredFps.toFixed(1);
-        sampleWindowStart = performance.now();
+        sampleWindowStart = nowMs;
         sampleWindowCount = 0;
       }
-    }, SAMPLE_INTERVAL_MS);
+
+      evaluatePipelineOverload(nowMs, p95Ms);
+    }, intervalMs);
+  }
+
+  function applyProfile(profileId, reason) {
+    const next = PROFILES[profileId] || PROFILES.balanced;
+    activeProfileId = next.id;
+    els.profileSelect.value = next.id;
+    els.metricProfile.textContent = next.label;
+
+    while (frameQueue.length > next.maxQueueDepth) {
+      frameQueue.shift();
+      droppedFrames += 1;
+    }
+    els.metricQueue.textContent = `${frameQueue.length} / ${next.maxQueueDepth}`;
+    els.metricDropped.textContent = String(droppedFrames);
+    saturatedSinceMs = null;
+
+    if (currentState === 'LIVE' || currentState === 'REPLAY_ACTIVE') {
+      startSamplingLoop();
+    }
+    if (reason) {
+      appendLog(`Profile -> ${next.label} (${next.targetFps} Hz, queue ${next.maxQueueDepth}): ${reason}`);
+    }
   }
 
   function releaseMedia(reason, nextState = 'STOPPED') {
@@ -311,7 +471,6 @@
 
     els.metricRes.textContent = w && h ? `${w} × ${h}` : '—';
     els.metricNegFps.textContent = fps ? `${fps.toFixed(1)}` : '—';
-    els.metricSourceType.textContent = 'LIVE';
     els.stageOverlayMetrics.textContent = `${w || '—'} × ${h || '—'} · ${fps ? fps.toFixed(0) : '—'} FPS`;
 
     setUiState('LIVE', track.label || 'Live Browser Camera');
@@ -362,7 +521,6 @@
     const h = els.video.videoHeight || 720;
     els.metricRes.textContent = `${w} × ${h}`;
     els.metricNegFps.textContent = '30.0 (clip)';
-    els.metricSourceType.textContent = 'REPLAY';
     els.stageOverlayMetrics.textContent = `${w} × ${h} · REPLAY`;
 
     setUiState('REPLAY_ACTIVE', 'Synthetic Test Clip (Not LIVE)');
@@ -380,7 +538,7 @@
       els.sidebarRuntimeDot.className = 'dot ready';
       els.sidebarRuntimeText.textContent = 'Runtime Ready · 127.0.0.1';
       els.runtimeDetail.textContent =
-        `Local gateway connected (contract v${h.contractVersion}) · vision worker healthy: ${h.visionWorkerHealthy} · rawVideoStored: ${h.rawVideoStored}`;
+        `Local gateway connected (contract v${h.contractVersion}, phase ${h.phase}) · profile: ${h.activeProfile || activeProfileId} · rawVideoStored: ${h.rawVideoStored}`;
     } catch {
       els.runtimePill.className = 'pill pill-offline';
       els.runtimePill.textContent = 'Runtime Offline';
@@ -397,6 +555,12 @@
   els.loadReplayBtn.addEventListener('click', () => void startReplayClip());
   els.emptyReplayBtn.addEventListener('click', () => void startReplayClip());
   els.refreshDevicesBtn.addEventListener('click', () => void refreshDevices());
+  els.profileSelect.addEventListener('change', () => applyProfile(els.profileSelect.value, 'user selection'));
+  els.switchLowResourceBtn.addEventListener('click', () => {
+    updateOverloadUi(false, null);
+    applyProfile('low-resource', 'overload recovery button');
+    setUiState(currentState);
+  });
   els.stopBtn.addEventListener('click', () => releaseMedia('user clicked Stop Camera', 'STOPPED'));
   els.stopAllBtn.addEventListener('click', () => {
     clearError();

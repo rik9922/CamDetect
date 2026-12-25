@@ -1,13 +1,13 @@
 # Requirements Traceability Matrix — UVI
 
-- **Updated**: 2026-12-25 (P04)
+- **Updated**: 2026-12-25 (P05)
 - **Status values**: `SPECIFIED`, `DESIGNED_IN_FIGMA_PLUGIN`, `POC_TESTED`, `IMPLEMENTED`, `VERIFIED`, `BLOCKED`
 
 | Req ID | Priority | Phase | Design Reference (`figma-plugin`) | Code / POC | Verification / Evidence | Status |
 |---|---|---|---|---|---|---|
 | `CAM-001`..`CAM-004` | P0 | P04 | P01 `Camera Setup`, `Camera Test`, `Permission Dialog/Denied`, `Live Studio` | `packages/camera-interfaces/`, `apps/web/src/{index.html,studio.js,server.ts}` | `camera-adapters.test.ts` + `app.test.ts` (automated green; physical webcam browser check pending) | `VERIFIED` |
 | `CAM-005`..`CAM-006` | P1/P2 | P16 | P01 `Multi-Camera Grid & Focus (Phase-gated P16)` | Not started | Scheduled P16 | `DESIGNED_IN_FIGMA_PLUGIN` |
-| `FRM-001`..`FRM-004` | P0 | P05 | P01 `Live Studio` (preview vs analysis FPS), P02 `Runtime Overview` | `poc/poc-a-camera/` (loop decoupling) | Scheduled P05 | `DESIGNED_IN_FIGMA_PLUGIN` |
+| `FRM-001`..`FRM-003` | P0 | P05 | P01 `Live Studio` (preview vs analysis FPS), P02 `Runtime Overview` | `packages/frame-pipeline/`, `packages/contracts/src/index.ts`, `apps/web/src/studio.js` | `pipeline.test.ts` + `contracts.test.ts` (`10,000`-frame stress green, monotonic `frameId`) | `VERIFIED` |
 | `DET-001`..`DET-002` | P0 | P06/P08 | P01 `Intelligence Modules`, `Human Detail`, `Hands Detail` | `poc/poc-b-vision/benchmark_vision.py` | `.venv` Python 3.12 decode measured (`1.069 ms` p50, `cv2 5.1.0`, `numpy 2.5.5`, `onnxruntime 1.32.0` + `CoreMLExecutionProvider`); `mediapipe` & weights pending | `POC_TESTED` |
 | `DET-003` | P1 | P09 | P01 `Pose & Posture Detail` | Not started | Scheduled P09 | `DESIGNED_IN_FIGMA_PLUGIN` |
 | `FRM-004` | P0 | P01/P03/P05 | P01 `Live Studio`, P02 `Runtime Overview` | `packages/contracts/src/index.ts`, `apps/local-runtime/src/server.ts`, `engines/vision/uvi_vision/worker.py` | `contracts.test.ts` + live WS test + `test_worker.py` reject raw frames | `VERIFIED` |
@@ -22,6 +22,6 @@
 | `AUT-001`..`AUT-002` | P2 | P14 | P02 `Automations` (7 screens) | `packages/contracts/src/index.ts` (`validateAutomationRule`) | `contracts.test.ts` allows only safe local actions & `cooldownMs >= 250` (`6 pass, 0 fail`) | `POC_TESTED` |
 | `ANA-001`..`ANA-002` | P1 | P15 | P02 `Analytics & Reports` (7 screens) | Not started | Scheduled P15 | `DESIGNED_IN_FIGMA_PLUGIN` |
 | `SEC-001`..`SEC-004` | P0 | P03/P17 | P02 `Privacy Centre`, `Data Retention`, `Deletion Confirm`, `Security` | `apps/local-runtime/src/{security.ts,db.ts,model-registry.ts,server.ts}` | `server.test.ts`, `db.test.ts`, `model-registry.test.ts` (`403`/`401`/`413`/`429`, SHA-256, wipe) | `VERIFIED` |
-| `OPS-001`..`OPS-002` | P0 | P03 | P02 `Models` (5 screens), `Runtime` (3 screens), `Troubleshooting` | `apps/local-runtime/src/{worker-supervisor.ts,server.ts}`, `engines/vision/uvi_vision/worker.py` | `worker-supervisor.test.ts` + redacted `/api/v1/diagnostics` + `test_worker.py` | `VERIFIED` |
+| `OPS-001`..`OPS-002` | P0 | P03/P05 | P02 `Models` (5 screens), `Runtime` (3 screens), `Troubleshooting` | `apps/local-runtime/src/{worker-supervisor.ts,server.ts}`, `engines/vision/uvi_vision/worker.py`, `packages/frame-pipeline/` | `worker-supervisor.test.ts` + `/api/v1/profiles` + `/api/v1/pipeline/telemetry` + `test_worker.py` | `VERIFIED` |
 | `UX-001`..`UX-002` | P0 | P01/P04 | `figma-plugin/` (73 screens, 17 sections, 6,204 bound vars, 282 instances) | `figma-plugin/tests/plugin.test.ts`, `apps/web/src/{styles.css,index.html}` | `bun test` (`13` Figma + `app.test.ts` green) | `VERIFIED` |
-| `PERF-001`..`PERF-002` | P0 | P05/P17 | P02 `Performance Monitoring`, `Processing Profiles` | Not started | Scheduled P05/P17 | `DESIGNED_IN_FIGMA_PLUGIN` |
+| `PERF-001`..`PERF-002` | P0 | P05/P17 | P02 `Performance Monitoring`, `Processing Profiles` | `packages/frame-pipeline/src/pipeline.ts` | `10,000`-frame bounded-queue stress test (`20.78 ms`, queue `<= 4`); 30-min live soak pending P17 | `POC_TESTED` |

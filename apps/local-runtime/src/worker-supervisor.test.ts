@@ -13,6 +13,25 @@ describe('VisionWorkerSupervisor (P03 bounded IPC)', () => {
 
       const pong = await sup.sendCommand('ping');
       expect(pong.status).toBe('pong');
+
+      const metaRes = await sup.sendCommand('analyze_meta', 3000, {
+        sessionId: 'sess-1',
+        sourceId: 'replay-synthetic',
+        frameId: 1,
+        width: 1280,
+        height: 720,
+        capturedAtUtc: '2026-12-25T11:00:00.000Z',
+        monotonicMs: 42.5,
+      });
+      expect(metaRes.frameId).toBe(1);
+      expect(metaRes.modelsLoaded).toBe(false);
+      expect(metaRes.detections).toEqual([]);
+
+      await expect(
+        sup.sendCommand('analyze_meta', 3000, {
+          nested: { imageBase64: 'AAAA' },
+        })
+      ).rejects.toThrow(/FRM-004/);
     } finally {
       await sup.stop();
     }

@@ -48,6 +48,16 @@ export interface AuditLogRow {
   created_at_utc: string;
 }
 
+export interface ProcessingProfileRow {
+  id: string;
+  name: string;
+  target_analysis_fps: number;
+  max_queue_depth: number;
+  enabled_modules_json: string;
+  is_default: number;
+  updated_at_utc: string;
+}
+
 export class UviDatabase {
   public readonly db: Database;
 
@@ -101,6 +111,14 @@ export class UviDatabase {
         `INSERT OR IGNORE INTO processing_profiles
          (id, name, target_analysis_fps, max_queue_depth, enabled_modules_json, is_default, updated_at_utc)
          VALUES ('low-resource', 'Low Resource', 6, 2, '[]', 0, ?)`
+      )
+      .run(now);
+
+    this.db
+      .query(
+        `INSERT OR IGNORE INTO processing_profiles
+         (id, name, target_analysis_fps, max_queue_depth, enabled_modules_json, is_default, updated_at_utc)
+         VALUES ('high-detail', 'High Detail (Gated)', 24, 4, '[]', 0, ?)`
       )
       .run(now);
 
@@ -246,6 +264,42 @@ export class UviDatabase {
     return this.db
       .query('SELECT * FROM intelligence_modules ORDER BY id')
       .all() as Array<Record<string, unknown>>;
+  }
+
+  listProfiles(): ProcessingProfileRow[] {
+    return this.db
+      .query('SELECT * FROM processing_profiles ORDER BY target_analysis_fps ASC')
+      .all() as ProcessingProfileRow[];
+  }
+
+  getProfile(id: string): ProcessingProfileRow | null {
+    return (
+      (this.db.query('SELECT * FROM processing_profiles WHERE id = ?').get(id) as ProcessingProfileRow | null) ?? null
+    );
+  }
+
+  getActiveProfile(): ProcessingProfileRow | null {
+    return (
+      (this.db
+        .query('SELECT * FROM processing_profiles WHERE is_default = 1 ORDER BY id LIMIT 1')
+        .get() as ProcessingProfileRow | null) ?? this.getProfile('balanced')
+    );
+  }
+
+  setActiveProfile(id: string): ProcessingProfileRow | null {
+    const existing = this.getProfile(id);
+    if (!existing) return null;
+    const now = new Date().toISOString();
+    this.db.transaction(() => {
+      this.db
+        .query(
+          `UPDATE processing_profiles
+           SET is_default = CASE WHEN id = ? THEN 1 ELSE 0 END,
+               updated_at_utc = ?`
+        )
+        .run(id, now);
+    })();
+    return this.getProfile(id);
   }
 
   getPrivacyPolicy(): PrivacyPolicyRow {

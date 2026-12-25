@@ -42,3 +42,12 @@ All notable changes to Universal Visual Intelligence (UVI) are documented here.
 - Added `@uvi/camera-interfaces` (`BrowserCameraAdapter` with injectable env, error mapping, single `OverconstrainedError` fallback, `devicechange`, `visibilitychange`, `switchDevice`, `reconnect`, and `TestVideoAdapter` strictly marked `REPLAY_ACTIVE`).
 - Upgraded `apps/web` to an interactive light-first Camera Studio with explicit permission preflight, device/resolution/FPS controls, synthetic MP4 replay (`/fixtures/synthetic_test_clip.mp4` badged `REPLAY · Not LIVE`), bounded `10 Hz` offscreen sampling metrics, `Stop All`, aspect/fullscreen toggles, and traversal-safe allowlist serving.
 - Verified end-to-end via `/opt/homebrew/bin/bun run verify` (`48/48` tests green across TS/Python/Figma).
+
+### Added — P05 (Reverification Fixes, `@uvi/frame-pipeline`, Processing Profiles & Backpressure Telemetry)
+- Fixed malformed `%` URI handling (`safeDecodeParam()` → `400`) in `apps/local-runtime/src/server.ts`.
+- Replaced top-level-only key check with recursive `_find_forbidden_media()` in `engines/vision/uvi_vision/worker.py` and added metadata-only `analyze_meta` IPC handler.
+- Added `ProcessingProfileId`, `ProcessingProfileConfig`, `PipelineTelemetrySnapshot`, and `validateFrameMetadata()` to `@uvi/contracts`.
+- Created `@uvi/frame-pipeline` with `BoundedDropOldestQueue` (`1..16`), `PROCESSING_PROFILES` (`balanced` / `low-resource` / gated `high-detail` `< 35 ms p95`), and `FramePipeline` (decoupled preview/analysis pacing, monotonic `frameId`, `p50`/`p95` latency, overload hysteresis).
+- Added persisted profile switching (`GET /api/v1/profiles`, `POST /api/v1/profiles/active` with `409` gate) and live telemetry (`POST /api/v1/pipeline/telemetry`, WS `runtime.overloaded`, `stop-all` reset) in `@uvi/local-runtime`.
+- Upgraded `apps/web` Camera Studio with profile selector, gated High Detail option, queue depth, dropped frames, `p50`/`p95` latency, and `OVERLOADED` banner with `Switch to Low Resource` recovery button.
+- Verified end-to-end via `/opt/homebrew/bin/bun install --frozen-lockfile --dry-run && /opt/homebrew/bin/bun run verify` (`56/56` tests green across TS/Python/Figma).

@@ -170,6 +170,35 @@ export interface ModelManifest {
   lifecycleState: ModelLifecycleState;
 }
 
+export type ProcessingProfileId = 'balanced' | 'low-resource' | 'high-detail';
+
+export interface ProcessingProfileConfig {
+  id: ProcessingProfileId;
+  name: string;
+  targetAnalysisFps: number;
+  maxQueueDepth: number;
+  enabledModules: string[];
+  highDetailGated: boolean;
+  description: string;
+}
+
+export interface PipelineTelemetrySnapshot {
+  profileId: ProcessingProfileId;
+  queueDepth: number;
+  maxQueueDepth: number;
+  enqueuedFrames: number;
+  processedFrames: number;
+  droppedFrames: number;
+  overloaded: boolean;
+  overloadReason: string | null;
+  previewFps: number | null;
+  analysisFps: number | null;
+  p50LatencyMs: number | null;
+  p95LatencyMs: number | null;
+  recommendedProfileId: ProcessingProfileId | null;
+  updatedAtUtc: string;
+}
+
 export interface RuntimeHealth {
   bindAddress: '127.0.0.1';
   gatewayReady: boolean;
@@ -349,5 +378,36 @@ export function validateGroundedCommentary(input: unknown): ValidationResult {
   if (c.abstained === false && Array.isArray(c.evidenceRefs) && c.evidenceRefs.length === 0) {
     errors.push('Non-abstained commentary must cite at least one evidence reference');
   }
+  return { ok: errors.length === 0, errors };
+}
+
+export function validateFrameMetadata(input: unknown): ValidationResult {
+  const errors: string[] = [];
+  if (!input || typeof input !== 'object' || Array.isArray(input)) {
+    return { ok: false, errors: ['FrameMetadata must be a plain object'] };
+  }
+  const m = input as Record<string, unknown>;
+  if (typeof m.sessionId !== 'string' || m.sessionId.trim().length === 0) {
+    errors.push('sessionId must be a non-empty string');
+  }
+  if (typeof m.sourceId !== 'string' || m.sourceId.trim().length === 0) {
+    errors.push('sourceId must be a non-empty string');
+  }
+  if (typeof m.frameId !== 'number' || !Number.isInteger(m.frameId) || m.frameId <= 0) {
+    errors.push('frameId must be a positive integer');
+  }
+  if (typeof m.width !== 'number' || !Number.isInteger(m.width) || m.width <= 0) {
+    errors.push('width must be a positive integer');
+  }
+  if (typeof m.height !== 'number' || !Number.isInteger(m.height) || m.height <= 0) {
+    errors.push('height must be a positive integer');
+  }
+  if (typeof m.capturedAtUtc !== 'string' || Number.isNaN(Date.parse(m.capturedAtUtc))) {
+    errors.push('capturedAtUtc must be a valid ISO timestamp');
+  }
+  if (typeof m.monotonicMs !== 'number' || !Number.isFinite(m.monotonicMs) || m.monotonicMs < 0) {
+    errors.push('monotonicMs must be a finite non-negative number');
+  }
+  scanForbiddenWsValues(m, errors, 'frameMetadata');
   return { ok: errors.length === 0, errors };
 }

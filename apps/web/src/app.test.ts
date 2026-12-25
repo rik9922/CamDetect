@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { createWebShellServer } from './server';
 
-describe('@uvi/web (P04 interactive Camera Studio)', () => {
+describe('@uvi/web (P05 Camera Studio with profiles & backpressure)', () => {
   test('serves allowlisted HTML, CSS, JS, and synthetic MP4 replay fixture with traversal protection', async () => {
     const srv = createWebShellServer(0);
     try {
@@ -10,13 +10,19 @@ describe('@uvi/web (P04 interactive Camera Studio)', () => {
       expect(htmlRes.headers.get('content-type')).toContain('text/html');
       const html = await htmlRes.text();
 
-      // Privacy & preflight honesty
+      // Privacy, preflight & P05 profile/backpressure controls
       expect(html).toContain('Raw Video Not Saved by Default');
       expect(html).toContain('Camera Access Requires Your Explicit Action');
       expect(html).toContain('Runtime Offline');
       expect(html).toContain('Stop All');
       expect(html).toContain('Load Test Replay Clip');
       expect(html).toContain('IDLE · Camera Off');
+      expect(html).toContain('id="profileSelect"');
+      expect(html).toContain('Switch to Low Resource');
+      expect(html).toContain('OVERLOADED — Reduced Processing');
+      expect(html).toContain('Queue Depth');
+      expect(html).toContain('Dropped Frames');
+      expect(html).toContain('p50 / p95 Latency');
 
       // Never fake LIVE on initial load or include prohibited copy
       expect(html).not.toMatch(/>\s*LIVE\s*</);
@@ -35,6 +41,8 @@ describe('@uvi/web (P04 interactive Camera Studio)', () => {
       expect(jsRes.headers.get('content-type')).toContain('javascript');
       const js = await jsRes.text();
       expect(js).toContain('REPLAY · Not LIVE');
+      expect(js).toContain('OVERLOADED · Reduced Processing');
+      expect(js).toContain('HIGH_DETAIL_MAX_P95_MS');
       expect(js).toContain('visibilitychange');
       expect(js).toContain('beforeunload');
 
