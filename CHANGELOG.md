@@ -75,3 +75,11 @@ All notable changes to Universal Visual Intelligence (UVI) are documented here.
 - Added pure-stdlib Python parity (`engines/vision/uvi_vision/hands.py`), updated `health.py` to `P08`, and added worker `hand_analyze` & `hand_reset` IPC commands.
 - Seeded `hands-gestures` module in SQLite, added `POST /api/v1/gestures/evaluate` (`400` on invalid landmarks/raw media), and added `#toggleHandOverlay` + safe SVG `renderHands()` in `apps/web`.
 - Verified end-to-end via `/opt/homebrew/bin/bun run verify` (`82/82` tests green) plus stock Python `3.12` stdlib check (`14 ok, 1 skipped`).
+
+### Added — P09 (P07/P08 Hardening, `@uvi/pose-posture`, Python Parity & Studio Pose Overlay)
+- Hardened `POST /api/v1/sessions/:id/tracks` (`firstFrameId > 0 && lastFrameId >= firstFrameId`) and top-level `FRM-004` validation on `POST /api/v1/gestures/evaluate`.
+- Added `models/manifests/mediapipe-pose-landmarker-candidate.manifest.json` (`UNDER_EVALUATION`, zeroed SHA-256).
+- Added `ObservablePostureState`, `PosePostureConfig`, `PosePostureObservation`, and `validatePoseKeypoints()` to `@uvi/contracts`.
+- Created `@uvi/pose-posture` and pure-stdlib Python parity (`engines/vision/uvi_vision/pose.py`) with `occludedJoints` uncertainty, mandatory `NON_MEDICAL_POSTURE_DISCLAIMER`, and temporal debounce smoother.
+- Seeded `pose-posture` module in SQLite, added `pose_analyze`/`pose_reset` worker IPC, `POST /api/v1/pose/evaluate`, and Studio `#togglePoseOverlay` + safe SVG `renderPose()` (dashed/hollow occluded joints).
+- Verified end-to-end via `/opt/homebrew/bin/bun run verify` (`90/90` tests green) plus stock Python `3.12` stdlib check (`17 ok, 1 skipped`).

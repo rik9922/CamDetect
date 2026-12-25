@@ -1,6 +1,6 @@
 # Requirements Traceability Matrix — UVI
 
-- **Updated**: 2026-12-25 (P08)
+- **Updated**: 2026-12-25 (P09)
 - **Status values**: `SPECIFIED`, `DESIGNED_IN_FIGMA_PLUGIN`, `POC_TESTED`, `IMPLEMENTED`, `VERIFIED`, `BLOCKED`
 
 | Req ID | Priority | Phase | Design Reference (`figma-plugin`) | Code / POC | Verification / Evidence | Status |
@@ -10,11 +10,11 @@
 | `FRM-001`..`FRM-003` | P0 | P05 | P01 `Live Studio` (preview vs analysis FPS), P02 `Runtime Overview` | `packages/frame-pipeline/`, `packages/contracts/src/index.ts`, `apps/web/src/studio.js` | `pipeline.test.ts` + `contracts.test.ts` (`10,000`-frame stress green, monotonic `frameId`) | `VERIFIED` |
 | `DET-001` | P0 | P06 | P01 `Intelligence Modules`, `Human Detail`, `Object Detail` | `packages/model-interfaces/`, `engines/vision/uvi_vision/detector.py`, `apps/local-runtime/src/server.ts` | `model-interfaces.test.ts` + `test_detector.py` (8 `.venv` / 7+1 stdlib) + `/api/v1/detections/status` (`MODEL_UNAVAILABLE` until approved weights) | `VERIFIED` |
 | `DET-002` | P0 | P08 | P01 `Hands Detail` | `packages/hands-gestures/`, `engines/vision/uvi_vision/hands.py`, `apps/local-runtime/src/server.ts` | `hands-gestures.test.ts` + `test_hands.py` + `POST /api/v1/gestures/evaluate` (live `.task` weights pending approval) | `VERIFIED` |
-| `DET-003` | P1 | P09 | P01 `Pose & Posture Detail` | Not started | Scheduled P09 | `DESIGNED_IN_FIGMA_PLUGIN` |
+| `DET-003` | P1 | P09 | P01 `Pose & Posture Detail` | `packages/pose-posture/`, `engines/vision/uvi_vision/pose.py`, `apps/web/src/studio.js` | `pose-posture.test.ts` + `test_pose.py` (`occludedJoints`, dashed/hollow SVG overlay; live `.task` weights pending) | `VERIFIED` |
 | `FRM-004` | P0 | P01/P03/P05 | P01 `Live Studio`, P02 `Runtime Overview` | `packages/contracts/src/index.ts`, `apps/local-runtime/src/server.ts`, `engines/vision/uvi_vision/worker.py` | `contracts.test.ts` + live WS test + `test_worker.py` reject raw frames | `VERIFIED` |
 | `TRK-001`..`TRK-002` | P0/P1 | P07 | P00 `Editable CV Overlays`, P01 `Live Studio` (`Person 01` temp track) | `packages/tracker/`, `engines/vision/uvi_vision/tracker.py`, `apps/local-runtime/src/{db,server}.ts`, `apps/web/src/studio.js` | `tracker.test.ts` + `test_tracker.py` + `server.test.ts` (biometric `400`, auto-expiry on `STOPPED`/`stop-all`) | `VERIFIED` |
 | `GST-001`..`GST-002` | P0/P1 | P08 | P01 `Hands & Gestures Detail` | `packages/hands-gestures/`, `engines/vision/uvi_vision/hands.py`, `apps/web/src/studio.js` | `hands-gestures.test.ts` + `test_hands.py` (9 gestures, finger counts `0..5`, debounce/cooldown, clamped config) | `VERIFIED` |
-| `POS-001` | P1 | P09 | P01 `Pose & Posture Detail` | Not started | Scheduled P09 | `DESIGNED_IN_FIGMA_PLUGIN` |
+| `POS-001` | P1 | P09 | P01 `Pose & Posture Detail` | `packages/pose-posture/`, `engines/vision/uvi_vision/pose.py`, `apps/local-runtime/src/server.ts` | `pose-posture.test.ts` + `test_pose.py` + `POST /api/v1/pose/evaluate` (`nonMedicalDisclaimer`) | `VERIFIED` |
 | `MOT-001` | P1 | P10 | P01 `Motion Analysis Detail`, P02 `Trajectory Visualisation` | Not started | Scheduled P10 | `DESIGNED_IN_FIGMA_PLUGIN` |
 | `OBJ-001` | P1 | P11 | P01 `Object Intelligence Detail`, `Environment Detail` | Not started | Scheduled P11 | `DESIGNED_IN_FIGMA_PLUGIN` |
 | `EVT-001`..`EVT-003` | P0 | P12 | P00 `Event Lifecycle Matrix`, P01 `Events & Timeline`, `Drawer`, `Evidence` | `packages/contracts/src/index.ts` (`isValidEventTransition`) | `contracts.test.ts` enforces `DETECTED → OBSERVING → CONFIRMED → ...` (`6 pass, 0 fail`) | `POC_TESTED` |

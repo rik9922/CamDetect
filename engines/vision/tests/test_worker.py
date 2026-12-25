@@ -150,6 +150,26 @@ class TestVisionWorker(unittest.TestCase):
         self.assertTrue(rst["ok"])
         self.assertEqual(rst["result"]["status"], "reset")
 
+    def test_pose_analyze_and_reset(self) -> None:
+        bad, _ = handle_message({"id": "15", "cmd": "pose_analyze", "payload": {"pose": {"keypoints": []}}})
+        self.assertFalse(bad["ok"])
+
+        pose = {
+            "keypoints": [
+                {"name": "left_shoulder", "x": 0.45, "y": 0.25, "visibility": 0.9},
+                {"name": "left_hip", "x": 0.45, "y": 0.50, "visibility": 0.9},
+                {"name": "left_knee", "x": 0.45, "y": 0.72, "visibility": 0.9},
+                {"name": "left_ankle", "x": 0.45, "y": 0.92, "visibility": 0.9},
+            ]
+        }
+        ok, _ = handle_message({"id": "16", "cmd": "pose_analyze", "payload": {"pose": pose}})
+        self.assertTrue(ok["ok"])
+        self.assertEqual(ok["result"]["posture"], "standing-like")
+
+        rst, _ = handle_message({"id": "17", "cmd": "pose_reset"})
+        self.assertTrue(rst["ok"])
+        self.assertEqual(rst["result"]["status"], "reset")
+
 
 if __name__ == "__main__":
     unittest.main()

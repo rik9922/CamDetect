@@ -1,35 +1,37 @@
-Current phase: P08
+Current phase: P09
 Phase status: PASS
-Previous phases: Stage 1 figma-plugin reverification (PASS — mock-verified), P00 (BLOCKED on live webcam/mediapipe/Ollama VLM; .venv decode + ORT CoreML measured), P01 (PASS), P02 (PASS — CI 51773810864), P03 (PASS — CI 51774163223), P04 (PASS — CI 51774722436), P05 (PASS — CI 51775338705), P06 (PASS), P07 (PASS)
+Previous phases: Stage 1 figma-plugin reverification (PASS — mock-verified), P00 (BLOCKED on live webcam/mediapipe/Ollama VLM; .venv decode + ORT CoreML measured), P01 (PASS), P02–P06 (PASS — CI green), P07 (PASS), P08 (PASS)
 Implemented:
-- P07 bugfix: scoped SVG layer clearing (`[data-layer="detection"]`) in `apps/web/src/studio.js` so re-rendering detections never wipes track or hand overlays.
-- `@uvi/contracts`: `GestureLabel`, `GestureConfig`, `ExtendedFingers`, `HandGestureObservation`, and `validateHandLandmarks()`.
-- `@uvi/hands-gestures`: scale-invariant 21-point `analyzeHandGeometry()`, `HAND_CONNECTIONS`, `clampGestureConfig()`, and `GestureTemporalSmoother` (debounce + cooldown + live config).
-- Python hands parity (`engines/vision/uvi_vision/hands.py`, pure stdlib): mirrored analyzer & smoother, updated `health.py` to `P08`, added worker `hand_analyze` & `hand_reset` IPC commands.
-- Local runtime: seeded `hands-gestures` module in SQLite, `hand_analyze`/`hand_reset` IPC in `VisionWorkerSupervisor`, auth-protected `POST /api/v1/gestures/evaluate` (`400` on invalid landmarks/raw media), `phase: 'P08'`.
-- Camera Studio UI (`apps/web`): `#toggleHandOverlay`, Hand swatch, safe SVG `renderHands()` drawing 21 joints/edges and observable finger-count/gesture pill.
+- P07/P08 hardening: `firstFrameId > 0 && lastFrameId >= firstFrameId` check on `POST /api/v1/sessions/:id/tracks`; top-level `FRM-004` raw-media check on `POST /api/v1/gestures/evaluate`.
+- Candidate manifest: `models/manifests/mediapipe-pose-landmarker-candidate.manifest.json` (`UNDER_EVALUATION`, zeroed SHA-256).
+- `@uvi/contracts`: `ObservablePostureState`, `PosePostureConfig`, `PosePostureObservation`, `validatePoseKeypoints()`.
+- `@uvi/pose-posture`: `analyzePosePosture()`, `PostureTemporalSmoother`, `CORE_POSE_JOINTS`, `POSE_SKELETON_EDGES`, mandatory `NON_MEDICAL_POSTURE_DISCLAIMER`, explicit `occludedJoints` uncertainty.
+- Python pose parity (`engines/vision/uvi_vision/pose.py`, pure stdlib): mirrored analyzer & smoother, updated `health.py` to `P09`, added worker `pose_analyze` & `pose_reset` IPC commands.
+- Local runtime: seeded `pose-posture`, `pose_analyze`/`pose_reset` IPC in `VisionWorkerSupervisor`, auth-protected `POST /api/v1/pose/evaluate`, `phase: 'P09'`.
+- Camera Studio UI (`apps/web`): `#togglePoseOverlay`, Pose swatch (`#C58A35`), safe SVG `renderPose()` with dashed/hollow occluded-joint rendering.
 Evidence:
 - /opt/homebrew/bin/bun run verify && /opt/homebrew/bin/python3.12 -m unittest discover -s engines/vision/tests -p "test_*.py" -v — exit 0
   - frozen-lockfile: PASS
-  - lint: PASS (49 markdown files, 28 app/package source files)
-  - typecheck: PASS (strict tsc --noEmit across 9 packages/apps)
-  - test:ts: 54 pass, 0 fail (10,458 expect() calls across 13 files)
-  - test:py (.venv): 15 pass, 0 fail (0.019s)
-  - test:py (stock Python 3.12): 14 ok, 1 skipped, 0 fail (0.013s)
+  - lint: PASS (50 markdown files, 31 app/package source files)
+  - typecheck: PASS (strict tsc --noEmit across 10 packages/apps)
+  - test:ts: 59 pass, 0 fail (10,500 expect() calls across 14 files, 447ms)
+  - test:py (.venv): 18 pass, 0 fail (0.019s)
+  - test:py (stock Python 3.12): 17 ok, 1 skipped, 0 fail (0.013s)
   - test:figma: 13 pass, 0 fail (35,284 expect() calls, 422ms)
 Files changed:
+- models/manifests/mediapipe-pose-landmarker-candidate.manifest.json
 - packages/contracts/src/{index,contracts.test}.ts
-- packages/hands-gestures/{package.json,tsconfig.json,src/{geometry,smoother,index,hands-gestures.test}.ts}
-- engines/vision/{uvi_vision/{hands,health,worker}.py,tests/{test_hands,test_health,test_worker}.py}
+- packages/pose-posture/{package.json,tsconfig.json,src/{posture,smoother,index,pose-posture.test}.ts}
+- engines/vision/{uvi_vision/{pose,health,worker}.py,tests/{test_pose,test_health,test_worker}.py}
 - apps/local-runtime/{package.json,src/{db,db.test,worker-supervisor,worker-supervisor.test,server,server.test}.ts}
 - apps/web/src/{index.html,styles.css,studio.js,app.test.ts}
 - package.json, bun.lock
-- docs/phases/P08_REPORT.md, docs/implementation/IMPLEMENTATION_STATUS.md, docs/product/REQUIREMENTS_TRACEABILITY.md, README.md, CHANGELOG.md
+- docs/phases/P09_REPORT.md, docs/implementation/IMPLEMENTATION_STATUS.md, docs/product/REQUIREMENTS_TRACEABILITY.md, docs/licensing/MODEL_ASSET_REGISTER.md, README.md, CHANGELOG.md
 Performance measurements:
-- Full `bun run verify` (lint + 9 strict `tsc` + 82 tests) green in ~1.2s wall time.
-- Python `.venv` vision test suite (15 tests): `0.019s`; stock Python `3.12`: `0.013s`.
+- Full `bun run verify` (lint + 10 strict `tsc` + 90 tests) green in ~1.2s wall time.
+- Python `.venv` vision test suite (18 tests): `0.019s`; stock Python `3.12`: `0.013s`.
 Known issues:
-- High (for live detections/landmarks) — No pretrained detection or hand-landmarker checkpoint is approved yet (`UNDER_EVALUATION`)
+- High (for live detections/landmarks) — No pretrained model checkpoint is approved yet (`UNDER_EVALUATION`)
 - High (for optional AI) — POC C Ollama daemon stopped & no VLM pulled (`127.0.0.1:11434`)
 - Medium — Physical webcam check & 30-min live browser endurance soak remain manual
 - Medium — Homebrew `/opt/homebrew/bin/node` broken (`libllhttp.9.4.dylib`); scripts/CI use `bun --bun x tsc`
@@ -37,6 +39,6 @@ Known issues:
 Licence/privacy/security blockers:
 - No pretrained model checkpoint is approved yet; runtime refuses unapproved or hash-mismatched weights.
 Next phase prerequisites:
-- P08 automated engineering gate satisfied; ready for **P09 — Body Pose & Observable Posture Engine**.
+- P09 automated engineering gate satisfied; ready for **P10 — Motion, Activity & Zone Intelligence**.
 Next exact action:
-- Proceed to **P09 — Body Pose & Observable Posture Engine (`DET-003` / `POS-001`)**.
+- Proceed to **P10 — Motion, Activity & Zone Intelligence (`MOT-001`)**.

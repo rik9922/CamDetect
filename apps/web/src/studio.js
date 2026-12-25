@@ -74,6 +74,7 @@
     toggleObjectOverlay: document.getElementById('toggleObjectOverlay'),
     toggleTrajectoryOverlay: document.getElementById('toggleTrajectoryOverlay'),
     toggleHandOverlay: document.getElementById('toggleHandOverlay'),
+    togglePoseOverlay: document.getElementById('togglePoseOverlay'),
     confidenceSlider: document.getElementById('confidenceSlider'),
     confidenceValue: document.getElementById('confidenceValue'),
   };
@@ -346,6 +347,17 @@
   let lastDetections = [];
   let lastTracks = [];
   let lastHands = [];
+  let lastPoses = [];
+
+  const POSE_EDGES = [
+    ['left_shoulder', 'right_shoulder'],
+    ['left_shoulder', 'left_elbow'], ['left_elbow', 'left_wrist'],
+    ['right_shoulder', 'right_elbow'], ['right_elbow', 'right_wrist'],
+    ['left_shoulder', 'left_hip'], ['right_shoulder', 'right_hip'],
+    ['left_hip', 'right_hip'],
+    ['left_hip', 'left_knee'], ['left_knee', 'left_ankle'],
+    ['right_hip', 'right_knee'], ['right_knee', 'right_ankle'],
+  ];
 
   const HAND_CONNECTIONS = [
     [0, 1], [1, 2], [2, 3], [3, 4],
@@ -360,9 +372,67 @@
     lastDetections = [];
     lastTracks = [];
     lastHands = [];
+    lastPoses = [];
     if (!els.detectionOverlay) return;
     while (els.detectionOverlay.firstChild) {
       els.detectionOverlay.removeChild(els.detectionOverlay.firstChild);
+    }
+  }
+
+  function renderPose(poses) {
+    if (!els.detectionOverlay) return;
+    lastPoses = Array.isArray(poses) ? poses : [];
+    els.detectionOverlay.querySelectorAll('[data-layer="pose"]').forEach((el) => el.remove());
+    if (els.togglePoseOverlay && !els.togglePoseOverlay.checked) return;
+
+    for (const pose of lastPoses) {
+      if (!pose || !Array.isArray(pose.keypoints)) continue;
+      const byName = new Map();
+      for (const kp of pose.keypoints) {
+        if (kp && typeof kp.name === 'string') byName.set(kp.name.toLowerCase(), kp);
+      }
+      for (const [a, b] of POSE_EDGES) {
+        const pa = byName.get(a);
+        const pb = byName.get(b);
+        if (!pa || !pb) continue;
+        const occluded = pa.visibility < 0.5 || pb.visibility < 0.5;
+        const line = document.createElementNS(SVG_NS, 'line');
+        line.setAttribute('data-layer', 'pose');
+        line.setAttribute('x1', (Math.max(0, Math.min(1, pa.x)) * 1000).toFixed(1));
+        line.setAttribute('y1', (Math.max(0, Math.min(1, pa.y)) * 1000).toFixed(1));
+        line.setAttribute('x2', (Math.max(0, Math.min(1, pb.x)) * 1000).toFixed(1));
+        line.setAttribute('y2', (Math.max(0, Math.min(1, pb.y)) * 1000).toFixed(1));
+        line.setAttribute('stroke', '#C58A35');
+        line.setAttribute('stroke-width', occluded ? '2' : '3');
+        if (occluded) {
+          line.setAttribute('stroke-dasharray', '6 5');
+          line.setAttribute('stroke-opacity', '0.5');
+        }
+        els.detectionOverlay.appendChild(line);
+      }
+      for (const kp of pose.keypoints) {
+        const occluded = kp.visibility < 0.5;
+        const dot = document.createElementNS(SVG_NS, 'circle');
+        dot.setAttribute('data-layer', 'pose');
+        dot.setAttribute('cx', (Math.max(0, Math.min(1, kp.x)) * 1000).toFixed(1));
+        dot.setAttribute('cy', (Math.max(0, Math.min(1, kp.y)) * 1000).toFixed(1));
+        dot.setAttribute('r', '5');
+        dot.setAttribute('fill', occluded ? 'none' : '#C58A35');
+        dot.setAttribute('stroke', '#C58A35');
+        dot.setAttribute('stroke-width', '2');
+        els.detectionOverlay.appendChild(dot);
+      }
+      if (pose.observablePosture && pose.keypoints[0]) {
+        const tag = document.createElementNS(SVG_NS, 'text');
+        tag.setAttribute('data-layer', 'pose');
+        tag.setAttribute('x', (Math.max(0, Math.min(1, pose.keypoints[0].x)) * 1000).toFixed(1));
+        tag.setAttribute('y', Math.max(20, Math.max(0, Math.min(1, pose.keypoints[0].y)) * 1000 - 14).toFixed(1));
+        tag.setAttribute('fill', '#FFFFFF');
+        tag.setAttribute('font-size', '14');
+        tag.setAttribute('font-weight', '600');
+        tag.textContent = `${pose.observablePosture} · non-medical`;
+        els.detectionOverlay.appendChild(tag);
+      }
     }
   }
 
@@ -777,6 +847,7 @@
   els.toggleObjectOverlay.addEventListener('change', () => renderDetections(lastDetections));
   els.toggleTrajectoryOverlay.addEventListener('change', () => renderTracks(lastTracks));
   els.toggleHandOverlay.addEventListener('change', () => renderHands(lastHands));
+  els.togglePoseOverlay.addEventListener('change', () => renderPose(lastPoses));
   els.confidenceSlider.addEventListener('input', () => {
     els.confidenceValue.textContent = Number(els.confidenceSlider.value).toFixed(2);
     renderDetections(lastDetections);

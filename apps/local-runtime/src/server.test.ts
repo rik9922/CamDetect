@@ -13,7 +13,7 @@ describe('@uvi/local-runtime (P03 control plane & security)', () => {
       expect(res.headers.get('access-control-allow-origin')).toBe('http://127.0.0.1:4174');
       const data = (await res.json()) as Record<string, unknown>;
       expect(data.contractVersion).toBe(CONTRACT_VERSION);
-      expect(data.phase).toBe('P08');
+      expect(data.phase).toBe('P09');
       expect(data.bindAddress).toBe('127.0.0.1');
       expect(data.rawVideoStored).toBe(false);
 
@@ -316,11 +316,11 @@ describe('@uvi/local-runtime (P03 control plane & security)', () => {
       const detRes = await fetch(`http://127.0.0.1:${h.port}/api/v1/detections/status`);
       expect(detRes.status).toBe(200);
       const det = (await detRes.json()) as any;
-      expect(det.phase).toBe('P08');
+      expect(det.phase).toBe('P09');
       expect(det.status).toBe('MODEL_UNAVAILABLE');
       expect(det.modelLoaded).toBe(false);
       expect(det.approvedModelsCount).toBe(0);
-      expect(det.modules.length).toBe(3);
+      expect(det.modules.length).toBe(4);
 
       // Auth & validation checks
       const unauth = await fetch(`http://127.0.0.1:${h.port}/api/v1/modules/human-detection`, {
@@ -428,6 +428,22 @@ describe('@uvi/local-runtime (P03 control plane & security)', () => {
       });
       expect(realName.status).toBe(400);
 
+      // P07 hardening: reject negative or inverted frameId bounds
+      const badBounds = await fetch(`http://127.0.0.1:${h.port}/api/v1/sessions/${sessId}/tracks`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          trackId: 'trk-bad-frames',
+          sessionId: sessId,
+          tempLabel: 'Person 01',
+          entityClass: 'person',
+          firstFrameId: 10,
+          lastFrameId: 5,
+          expiresOnSessionEnd: true,
+        }),
+      });
+      expect(badBounds.status).toBe(400);
+
       const ws = new WebSocket(`ws://127.0.0.1:${h.port}/api/v1/ws?token=${h.pairingToken}`);
       const wsMsgs: any[] = [];
       await new Promise<void>((resolve, reject) => {
@@ -516,6 +532,73 @@ describe('@uvi/local-runtime (P03 control plane & security)', () => {
         method: 'POST',
         headers,
         body: JSON.stringify({ hand: { handedness: 'Right', landmarks: lm, imageBase64: 'AAAA' } }),
+      });
+      expect(badMedia.status).toBe(400);
+
+      // P08 hardening: top-level raw media key outside `hand` also rejected
+      const topMedia = await fetch(`http://127.0.0.1:${h.port}/api/v1/gestures/evaluate`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ hand: { handedness: 'Right', landmarks: lm }, imageBase64: 'AAAA' }),
+      });
+      expect(topMedia.status).toBe(400);
+    } finally {
+      await h.stop();
+    }
+  });
+
+  test('P09: evaluates body pose posture safely with occlusion uncertainty & non-medical disclaimer', async () => {
+    const h = createLocalRuntimeServer({ portOverride: 0 });
+    const headers = { 'x-uvi-token': h.pairingToken, 'content-type': 'application/json' };
+    try {
+      const standingPose = {
+        keypoints: [
+          { name: 'left_shoulder', x: 0.44, y: 0.25, visibility: 0.9 },
+          { name: 'right_shoulder', x: 0.56, y: 0.25, visibility: 0.9 },
+          { name: 'left_hip', x: 0.45, y: 0.50, visibility: 0.9 },
+          { name: 'left_knee', x: 0.45, y: 0.72, visibility: 0.9 },
+          { name: 'left_ankle', x: 0.45, y: 0.92, visibility: 0.9 },
+        ],
+      };
+      const okRes = await fetch(`http://127.0.0.1:${h.port}/api/v1/pose/evaluate`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ pose: standingPose }),
+      });
+      expect(okRes.status).toBe(200);
+      const obs = ((await okRes.json()) as any).observation;
+      expect(obs.posture).toBe('standing-like');
+      expect(obs.nonMedicalDisclaimer).toContain('Not a medical diagnosis');
+
+      const occludedRes = await fetch(`http://127.0.0.1:${h.port}/api/v1/pose/evaluate`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          pose: {
+            keypoints: [
+              { name: 'left_shoulder', x: 0.44, y: 0.25, visibility: 0.9 },
+              { name: 'left_hip', x: 0.45, y: 0.50, visibility: 0.9 },
+              { name: 'left_knee', x: 0.45, y: 0.72, visibility: 0.1 },
+            ],
+          },
+        }),
+      });
+      expect(occludedRes.status).toBe(200);
+      const oObs = ((await occludedRes.json()) as any).observation;
+      expect(oObs.posture).toBe('unknown');
+      expect(oObs.occludedJoints).toEqual(['left_knee']);
+
+      const badPose = await fetch(`http://127.0.0.1:${h.port}/api/v1/pose/evaluate`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ pose: { keypoints: [] } }),
+      });
+      expect(badPose.status).toBe(400);
+
+      const badMedia = await fetch(`http://127.0.0.1:${h.port}/api/v1/pose/evaluate`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ pose: standingPose, rawFrame: 'AAAA' }),
       });
       expect(badMedia.status).toBe(400);
     } finally {

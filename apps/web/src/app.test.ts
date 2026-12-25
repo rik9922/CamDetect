@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { createWebShellServer } from './server';
 
-describe('@uvi/web (P08 Camera Studio with hand skeleton overlays)', () => {
+describe('@uvi/web (P09 Camera Studio with pose skeleton & uncertainty overlays)', () => {
   test('serves allowlisted HTML, CSS, JS, and synthetic MP4 replay fixture with traversal protection', async () => {
     const srv = createWebShellServer(0);
     try {
@@ -30,6 +30,8 @@ describe('@uvi/web (P08 Camera Studio with hand skeleton overlays)', () => {
       expect(html).toContain('Track Trajectories');
       expect(html).toContain('id="toggleHandOverlay"');
       expect(html).toContain('Hand Landmarks');
+      expect(html).toContain('id="togglePoseOverlay"');
+      expect(html).toContain('Body Pose');
       expect(html).toContain('id="confidenceSlider"');
       expect(html).toContain('Model Unavailable');
       expect(html).toContain('zero fabricated detections');
@@ -56,6 +58,8 @@ describe('@uvi/web (P08 Camera Studio with hand skeleton overlays)', () => {
       expect(js).toContain('renderDetections');
       expect(js).toContain('renderTracks');
       expect(js).toContain('renderHands');
+      expect(js).toContain('renderPose');
+      expect(js).toContain('non-medical');
       expect(js).toContain('data-layer="detection"');
       expect(js).toContain('visibilitychange');
       expect(js).toContain('beforeunload');

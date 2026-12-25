@@ -1,15 +1,18 @@
 import {
   CONTRACT_VERSION,
   validateHandLandmarks,
+  validatePoseKeypoints,
   validateTemporaryTrack,
   validateWsEnvelope,
   type CameraAdapterType,
   type CameraSessionState,
   type HandLandmarks,
+  type PoseKeypoints,
   type RuntimeHealth,
   type WsEnvelope,
 } from '@uvi/contracts';
 import { analyzeHandGeometry } from '@uvi/hands-gestures';
+import { analyzePosePosture } from '@uvi/pose-posture';
 import { createLogger, isOriginAllowed, loadRuntimeConfig, type RuntimeConfig } from '@uvi/utilities';
 import { UviDatabase } from './db';
 import { ModelRegistry } from './model-registry';
@@ -136,7 +139,7 @@ export function createLocalRuntimeServer(opts: LocalRuntimeServerOptions = {}): 
     p95LatencyMs: number | null;
   } => ({
     contractVersion: CONTRACT_VERSION,
-    phase: 'P08',
+    phase: 'P09',
     activeProfile: db.getActiveProfile()?.id ?? 'balanced',
     overloaded: telemetry.overloaded,
     overloadReason: telemetry.overloadReason,
@@ -238,7 +241,7 @@ export function createLocalRuntimeServer(opts: LocalRuntimeServerOptions = {}): 
         return Response.json(
           {
             contractVersion: CONTRACT_VERSION,
-            phase: 'P08',
+            phase: 'P09',
             platform: process.platform,
             arch: process.arch,
             bunVersion: Bun.version,
@@ -570,10 +573,15 @@ export function createLocalRuntimeServer(opts: LocalRuntimeServerOptions = {}): 
           !t.entityClass.trim() ||
           typeof t.firstFrameId !== 'number' ||
           !Number.isInteger(t.firstFrameId) ||
+          t.firstFrameId <= 0 ||
           typeof t.lastFrameId !== 'number' ||
-          !Number.isInteger(t.lastFrameId)
+          !Number.isInteger(t.lastFrameId) ||
+          t.lastFrameId < t.firstFrameId
         ) {
-          return Response.json({ error: 'trackId, entityClass, firstFrameId, and lastFrameId are required.' }, { status: 400, headers: corsHeaders });
+          return Response.json(
+            { error: 'trackId, entityClass, positive firstFrameId, and lastFrameId >= firstFrameId are required.' },
+            { status: 400, headers: corsHeaders }
+          );
         }
         const saved = db.upsertTrackedEntity({
           id: t.trackId.trim(),
@@ -595,7 +603,7 @@ export function createLocalRuntimeServer(opts: LocalRuntimeServerOptions = {}): 
         return Response.json(
           {
             contractVersion: CONTRACT_VERSION,
-            phase: 'P08',
+            phase: 'P09',
             status: approvedReady > 0 ? 'READY' : 'MODEL_UNAVAILABLE',
             modelLoaded: approvedReady > 0,
             approvedModelsCount: approvedReady,
@@ -618,12 +626,49 @@ export function createLocalRuntimeServer(opts: LocalRuntimeServerOptions = {}): 
         if (!isPlainObject(body.data)) {
           return Response.json({ error: 'Gesture evaluate payload must be a JSON object.' }, { status: 400, headers: corsHeaders });
         }
+        const topRaw = validateWsEnvelope({
+          contractVersion: CONTRACT_VERSION,
+          type: 'gestures.evaluate',
+          correlationId,
+          sentAtUtc: new Date().toISOString(),
+          payload: body.data,
+        });
+        if (!topRaw.ok) {
+          return Response.json({ error: topRaw.errors.join('; ') }, { status: 400, headers: corsHeaders });
+        }
         const check = validateHandLandmarks(body.data.hand);
         if (!check.ok) {
           return Response.json({ error: check.errors.join('; ') }, { status: 400, headers: corsHeaders });
         }
         const configPatch = isPlainObject(body.data.config) ? body.data.config : undefined;
         const observation = analyzeHandGeometry(body.data.hand as HandLandmarks, configPatch);
+        return Response.json({ observation }, { headers: corsHeaders });
+      }
+
+      if (req.method === 'POST' && url.pathname === '/api/v1/pose/evaluate') {
+        const deny = requireAuth();
+        if (deny) return deny;
+        const body = await readJsonBodyBounded(req);
+        if (!body.ok) return Response.json({ error: body.error }, { status: body.status, headers: corsHeaders });
+        if (!isPlainObject(body.data)) {
+          return Response.json({ error: 'Pose evaluate payload must be a JSON object.' }, { status: 400, headers: corsHeaders });
+        }
+        const topRaw = validateWsEnvelope({
+          contractVersion: CONTRACT_VERSION,
+          type: 'pose.evaluate',
+          correlationId,
+          sentAtUtc: new Date().toISOString(),
+          payload: body.data,
+        });
+        if (!topRaw.ok) {
+          return Response.json({ error: topRaw.errors.join('; ') }, { status: 400, headers: corsHeaders });
+        }
+        const check = validatePoseKeypoints(body.data.pose);
+        if (!check.ok) {
+          return Response.json({ error: check.errors.join('; ') }, { status: 400, headers: corsHeaders });
+        }
+        const configPatch = isPlainObject(body.data.config) ? body.data.config : undefined;
+        const observation = analyzePosePosture(body.data.pose as PoseKeypoints, configPatch);
         return Response.json({ observation }, { headers: corsHeaders });
       }
 
@@ -756,7 +801,7 @@ export function createLocalRuntimeServer(opts: LocalRuntimeServerOptions = {}): 
     },
   });
 
-  logger.info('Local runtime listening', { host: cfg.host, port: server.port, phase: 'P08' });
+  logger.info('Local runtime listening', { host: cfg.host, port: server.port, phase: 'P09' });
 
   return {
     server,

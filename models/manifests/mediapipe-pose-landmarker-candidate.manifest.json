@@ -1,0 +1,16 @@
+{
+  "id": "mediapipe-pose-landmarker-candidate",
+  "name": "MediaPipe Pose Landmarker (Candidate)",
+  "version": "0.1.0-eval",
+  "task": "body-pose-keypoints",
+  "publisher": "Google AI Edge",
+  "sourceUrl": "https://developers.google.com/edge/mediapipe/solutions/vision/pose_landmarker",
+  "expectedSha256": "0000000000000000000000000000000000000000000000000000000000000000",
+  "sizeBytes": 9400000,
+  "runtime": "mediapipe-tasks-vision",
+  "codeLicense": "Apache-2.0 (verify exact commit)",
+  "weightLicense": "UNVERIFIED — verify exact .task model card before approval",
+  "approvalStatus": "UNDER_EVALUATION",
+  "lifecycleState": "AVAILABLE",
+  "note": "Placeholder candidate manifest only. SHA-256 is intentionally zeroed until official artifact is verified and approved."
+}

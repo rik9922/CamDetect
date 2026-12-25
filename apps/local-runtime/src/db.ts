@@ -178,6 +178,15 @@ export class UviDatabase {
                  'Extracts 21-point hand landmarks, finger count, and observable gestures; accuracy drops under fast motion blur or self-occlusion. Requires an approved local hand-landmarker model.')`
       )
       .run();
+
+    this.db
+      .query(
+        `INSERT OR IGNORE INTO intelligence_modules
+         (id, name, category, model_version_id, is_enabled, sampling_fps, threshold, limitations)
+         VALUES ('pose-posture', 'Pose & Posture', 'pose', NULL, 0, 10, 0.5,
+                 'Extracts body pose keypoints and observable posture states (e.g. sitting-like, standing-like). Not a medical diagnosis or fall-safety guarantee; accuracy drops under occlusion. Requires an approved local pose model.')`
+      )
+      .run();
   }
 
   listCameras(): CameraSourceRow[] {

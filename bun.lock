@@ -15,6 +15,7 @@
       "dependencies": {
         "@uvi/contracts": "workspace:*",
         "@uvi/hands-gestures": "workspace:*",
+        "@uvi/pose-posture": "workspace:*",
         "@uvi/utilities": "workspace:*",
       },
     },
@@ -49,6 +50,13 @@
     },
     "packages/model-interfaces": {
       "name": "@uvi/model-interfaces",
+      "version": "1.0.0",
+      "dependencies": {
+        "@uvi/contracts": "workspace:*",
+      },
+    },
+    "packages/pose-posture": {
+      "name": "@uvi/pose-posture",
       "version": "1.0.0",
       "dependencies": {
         "@uvi/contracts": "workspace:*",
@@ -125,6 +133,8 @@
     "@uvi/local-runtime": ["@uvi/local-runtime@workspace:apps/local-runtime"],
 
     "@uvi/model-interfaces": ["@uvi/model-interfaces@workspace:packages/model-interfaces"],
+
+    "@uvi/pose-posture": ["@uvi/pose-posture@workspace:packages/pose-posture"],
 
     "@uvi/tracker": ["@uvi/tracker@workspace:packages/tracker"],
 

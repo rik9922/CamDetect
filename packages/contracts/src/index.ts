@@ -113,7 +113,35 @@ export interface PoseKeypoint {
 
 export interface PoseKeypoints {
   keypoints: PoseKeypoint[];
-  observablePosture?: 'sitting-like' | 'standing-like' | 'moving' | 'unknown';
+  observablePosture?: ObservablePostureState;
+}
+
+export type ObservablePostureState =
+  | 'standing-like'
+  | 'sitting-like'
+  | 'leaning-or-bent'
+  | 'lying-or-floor-level'
+  | 'unknown';
+
+export interface PosePostureConfig {
+  minJointVisibility: number;
+  sittingKneeAngleDegMax: number;
+  standingKneeAngleDegMin: number;
+  torsoHorizontalAngleDegMax: number;
+  debounceFrames: number;
+}
+
+export interface PosePostureObservation {
+  posture: ObservablePostureState;
+  confidence: number;
+  visibleJointCount: number;
+  totalJointCount: number;
+  occludedJoints: string[];
+  observableSummary: string;
+  uncertainty: string;
+  nonMedicalDisclaimer: string;
+  stabilized: boolean;
+  holdFrames: number;
 }
 
 export interface TemporaryTrack {
@@ -515,5 +543,38 @@ export function validateHandLandmarks(input: unknown): ValidationResult {
     });
   }
   scanForbiddenWsValues(h, errors, 'handLandmarks');
+  return { ok: errors.length === 0, errors };
+}
+
+export function validatePoseKeypoints(input: unknown): ValidationResult {
+  const errors: string[] = [];
+  if (!input || typeof input !== 'object' || Array.isArray(input)) {
+    return { ok: false, errors: ['PoseKeypoints must be a plain object'] };
+  }
+  const p = input as Record<string, unknown>;
+  if (!Array.isArray(p.keypoints) || p.keypoints.length < 1 || p.keypoints.length > 33) {
+    errors.push('keypoints must be an array of length 1 to 33');
+  } else {
+    p.keypoints.forEach((kp, idx) => {
+      if (!kp || typeof kp !== 'object' || Array.isArray(kp)) {
+        errors.push(`keypoints[${idx}] must be an object`);
+        return;
+      }
+      const k = kp as Record<string, unknown>;
+      if (typeof k.name !== 'string' || k.name.trim().length === 0) {
+        errors.push(`keypoints[${idx}].name must be a non-empty string`);
+      }
+      if (typeof k.x !== 'number' || !Number.isFinite(k.x) || k.x < 0 || k.x > 1) {
+        errors.push(`keypoints[${idx}].x must be finite in [0, 1]`);
+      }
+      if (typeof k.y !== 'number' || !Number.isFinite(k.y) || k.y < 0 || k.y > 1) {
+        errors.push(`keypoints[${idx}].y must be finite in [0, 1]`);
+      }
+      if (typeof k.visibility !== 'number' || !Number.isFinite(k.visibility) || k.visibility < 0 || k.visibility > 1) {
+        errors.push(`keypoints[${idx}].visibility must be finite in [0, 1]`);
+      }
+    });
+  }
+  scanForbiddenWsValues(p, errors, 'poseKeypoints');
   return { ok: errors.length === 0, errors };
 }

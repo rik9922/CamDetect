@@ -73,6 +73,20 @@ describe('VisionWorkerSupervisor (P03 bounded IPC)', () => {
       const resetRes = await sup.sendCommand('hand_reset');
       expect(resetRes.status).toBe('reset');
 
+      const poseRes = await sup.sendCommand('pose_analyze', 3000, {
+        pose: {
+          keypoints: [
+            { name: 'left_shoulder', x: 0.45, y: 0.25, visibility: 0.9 },
+            { name: 'left_hip', x: 0.45, y: 0.5, visibility: 0.9 },
+            { name: 'left_knee', x: 0.45, y: 0.72, visibility: 0.9 },
+            { name: 'left_ankle', x: 0.45, y: 0.92, visibility: 0.9 },
+          ],
+        },
+      });
+      expect(poseRes.posture).toBe('standing-like');
+      const poseReset = await sup.sendCommand('pose_reset');
+      expect(poseReset.status).toBe('reset');
+
       await expect(
         sup.sendCommand('analyze_meta', 3000, {
           nested: { imageBase64: 'AAAA' },

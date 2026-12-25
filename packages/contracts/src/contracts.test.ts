@@ -7,6 +7,7 @@ import {
   validateGroundedCommentary,
   validateHandLandmarks,
   validateModelManifest,
+  validatePoseKeypoints,
   validateTemporaryTrack,
   validateTrajectoryPoint,
   validateWsEnvelope,
@@ -186,5 +187,24 @@ describe('@uvi/contracts v1.0.0', () => {
     const oob = [...okPts];
     oob[0] = { x: 1.5, y: 0.5, z: 0 };
     expect(validateHandLandmarks({ handedness: 'Left', landmarks: oob }).ok).toBe(false);
+  });
+
+  test('validates PoseKeypoints bounds and rejects raw media (DET-003/FRM-004)', () => {
+    const okPose = {
+      keypoints: [
+        { name: 'left_shoulder', x: 0.4, y: 0.3, visibility: 0.9 },
+        { name: 'left_hip', x: 0.42, y: 0.55, visibility: 0.85 },
+      ],
+    };
+    expect(validatePoseKeypoints(okPose).ok).toBe(true);
+    expect(validatePoseKeypoints({ keypoints: [] }).ok).toBe(false);
+    expect(
+      validatePoseKeypoints({
+        keypoints: [{ name: 'left_hip', x: 0.5, y: 0.5, visibility: 1.4 }],
+      }).ok
+    ).toBe(false);
+    expect(
+      validatePoseKeypoints({ ...okPose, rawFrame: 'AAAA' }).ok
+    ).toBe(false);
   });
 });
